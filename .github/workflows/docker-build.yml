@@ -66,6 +66,25 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Build test image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: Dockerfile
+          platforms: linux/amd64
+          load: true
+          tags: movie-roulette:test
+
+      # Nothing is published unless this passes. The tests are excluded from
+      # the image by .dockerignore, so they are mounted into it.
+      - name: Run tests in the image
+        timeout-minutes: 5
+        run: |
+          for test in tests/test_*.py; do
+            docker run --rm --network none -v "$PWD/tests:/app/tests:ro" \
+              movie-roulette:test python -m unittest "$test"
+          done
+
       - name: Build and push AMD64
         uses: docker/build-push-action@v5
         with:

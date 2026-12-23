@@ -8,7 +8,7 @@ import threading
 from flask import current_app, g
 from plexapi.server import PlexServer
 from datetime import datetime, timedelta
-from utils.poster_view import set_current_movie
+from utils.poster_view import set_current_movie, get_poster_proxy_url, get_backdrop_proxy_url
 from .settings import settings
 from functools import lru_cache
 
@@ -529,8 +529,8 @@ class PlexService:
                 "duration_minutes": int(movie_duration_minutes),
                 "description": movie.summary,
                 "tagline": getattr(movie, 'tagline', '') or '',
-                "poster": movie.thumbUrl,
-                "background": movie.artUrl,
+                "poster": get_poster_proxy_url(movie.thumb, 'plex'),
+                "background": get_backdrop_proxy_url(movie.art, 'plex'),
                 "contentRating": movie.contentRating,
                 "videoFormat": "Unknown",
                 "audioFormat": "Unknown",
@@ -608,8 +608,8 @@ class PlexService:
                 "duration_hours": 0,
                 "duration_minutes": 0,
                 "description": getattr(movie, 'summary', ''),
-                "poster": getattr(movie, 'thumbUrl', None),
-                "background": getattr(movie, 'artUrl', None),
+                "poster": get_poster_proxy_url(getattr(movie, 'thumb', None), 'plex'),
+                "background": get_backdrop_proxy_url(getattr(movie, 'art', None), 'plex'),
                 "contentRating": getattr(movie, 'contentRating', None),
                 "videoFormat": "Unknown",
                 "audioFormat": "Unknown",
