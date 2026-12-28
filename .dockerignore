@@ -1,0 +1,9 @@
+.git
+.github
+.claude
+.vscode
+data
+tests
+IMPROVEMENTS.md
+**/__pycache__
+**/*.bak

@@ -1,12 +1,47 @@
 import time
+import glob
 import json
 import os
+import re
 import logging
 from threading import Thread, Lock, RLock
 from functools import lru_cache
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
+
+TOKENIZED_PLEX_ART = re.compile(
+    r'"https?://[^"]*?/library/metadata/([0-9]+)/(thumb|art)(/[0-9]+)?\?[^"]*X-Plex-Token=[^"]*"')
+PLEX_TOKEN_PARAM = re.compile(r'[?&]X-Plex-Token=[^"&]*')
+
+
+def _proxied_plex_art(match):
+    item_id, kind, version = match.groups()
+    if kind == 'thumb':
+        return f'"/proxy/poster/plex/{item_id}/thumb{version or ""}"'
+    return f'"/proxy/backdrop/plex/{item_id}"'
+
+
+def remove_plex_tokens_from_cache(data_dir='/app/data'):
+    """Rewrite cache files saved by v5.5.7 and older, whose artwork URLs contain the Plex token."""
+    for path in glob.glob(os.path.join(data_dir, '**', '*.json'), recursive=True):
+        try:
+            with open(path, 'r') as f:
+                content = f.read()
+            if 'X-Plex-Token=' not in content:
+                continue
+
+            content = TOKENIZED_PLEX_ART.sub(_proxied_plex_art, content)
+            content = PLEX_TOKEN_PARAM.sub('', content)
+
+            temp_path = f'{path}.tmp'
+            with open(temp_path, 'w') as f:
+                f.write(content)
+            os.replace(temp_path, path)
+            logger.info(f"Removed Plex token from cached artwork URLs in {path}")
+        except (OSError, UnicodeDecodeError) as e:
+            logger.error(f"Could not remove Plex token from {path}: {e}")
+
 
 class CacheManager:
     _instances = {}

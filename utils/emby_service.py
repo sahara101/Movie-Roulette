@@ -765,8 +765,7 @@ class EmbyService:
             movie_data = self.get_movie_by_id(movie_id)
             username = None
             try:
-                session_details_url = f"{self.server_url}/Sessions?api_key={self.api_key}"
-                sessions_response = requests.get(session_details_url, headers={'Accept': 'application/json'})
+                sessions_response = requests.get(f"{self.server_url}/Sessions", headers=self.headers)
                 sessions_response.raise_for_status()
                 sessions_data = sessions_response.json()
                 for session_info in sessions_data:

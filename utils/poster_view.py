@@ -3,6 +3,7 @@ from flask_socketio import emit
 from datetime import datetime, timedelta
 import pytz
 import os
+import re
 import json
 import time
 import logging
@@ -23,6 +24,12 @@ CURRENT_MOVIE_FILE = '/app/data/current_movie.json'
 # Grace period after a movie's computed end time before its stored playback
 # state is treated as stale. Absorbs clock skew and end-credits overrun.
 STALE_MOVIE_GRACE = timedelta(minutes=5)
+
+# The proxy fetches with the server's admin credential, so an ID must never be
+# able to steer the request to a different media-server endpoint.
+PLEX_POSTER_ID = re.compile(r'([0-9]+)(?:/thumb(/[0-9]+)?)?')
+PLEX_ITEM_ID = re.compile(r'[0-9]+')
+MEDIA_ITEM_ID = re.compile(r'[A-Za-z0-9-]+')
 
 def init_socket(socket):
     global socketio
@@ -93,21 +100,28 @@ def get_poster_data():
     }
 
 def get_poster_proxy_url(poster_url, service):
-    """Convert a raw media-server poster URL to a same-origin proxy URL."""
+    """Convert a raw media-server poster URL to a same-origin proxy URL.
+
+    Unrecognised URLs are dropped because they may carry a server credential.
+    """
     if not poster_url:
         return ''
+    if poster_url.startswith('/proxy/'):
+        return poster_url
     if service == 'plex' and '/library/metadata/' in poster_url:
         parts = poster_url.split('/library/metadata/')[1].split('?')[0]
         return f"/proxy/poster/plex/{parts}"
     if service in ('jellyfin', 'emby') and '/Items/' in poster_url:
         item_id = poster_url.split('/Items/')[1].split('/Images')[0]
         return f"/proxy/poster/{service}/{item_id}"
-    return poster_url
+    return ''
 
 def get_backdrop_proxy_url(background_url, service):
     """Convert a raw media-server backdrop URL to a same-origin proxy URL."""
     if not background_url:
         return ''
+    if background_url.startswith('/proxy/'):
+        return background_url
     if service == 'plex' and '/library/metadata/' in background_url:
         item_id = background_url.split('/library/metadata/')[1].split('/')[0]
         return f"/proxy/backdrop/plex/{item_id}"
@@ -590,19 +604,19 @@ def proxy_poster(service, poster_id):
                 logger.error("Plex service not available")
                 return Response(status=400)
 
-            base_url = plex_service.PLEX_URL
-            token = plex_service.PLEX_TOKEN
-            parts = poster_id.split('/')
-            base_id = parts[0]
-            full_url = f"{base_url}/library/metadata/{base_id}/thumb"
-            if len(parts) > 1:
-                full_url += f"/{parts[1]}"
-            full_url += f"?X-Plex-Token={token}"
+            match = PLEX_POSTER_ID.fullmatch(poster_id)
+            if not match:
+                return Response(status=400)
+
+            full_url = f"{plex_service.PLEX_URL}/library/metadata/{match[1]}/thumb{match[2] or ''}"
+            headers = {'X-Plex-Token': plex_service.PLEX_TOKEN}
 
         elif service == 'jellyfin':
             jellyfin_service = current_app.config.get('JELLYFIN_SERVICE')
             if not jellyfin_service:
                 logger.error("Jellyfin service not available")
+                return Response(status=400)
+            if not MEDIA_ITEM_ID.fullmatch(poster_id):
                 return Response(status=400)
 
             base_url = jellyfin_service.server_url
@@ -613,6 +627,8 @@ def proxy_poster(service, poster_id):
             emby_service = current_app.config.get('EMBY_SERVICE')
             if not emby_service:
                 logger.error("Emby service not available")
+                return Response(status=400)
+            if not MEDIA_ITEM_ID.fullmatch(poster_id):
                 return Response(status=400)
 
             base_url = emby_service.server_url
@@ -642,20 +658,21 @@ def proxy_backdrop(service, item_id):
 
         if service == 'plex':
             plex_service = current_app.config.get('PLEX_SERVICE')
-            if not plex_service:
+            if not plex_service or not PLEX_ITEM_ID.fullmatch(item_id):
                 return Response(status=400)
-            full_url = f"{plex_service.PLEX_URL}/library/metadata/{item_id}/art?X-Plex-Token={plex_service.PLEX_TOKEN}"
+            full_url = f"{plex_service.PLEX_URL}/library/metadata/{item_id}/art"
+            headers = {'X-Plex-Token': plex_service.PLEX_TOKEN}
 
         elif service == 'jellyfin':
             jellyfin_service = current_app.config.get('JELLYFIN_SERVICE')
-            if not jellyfin_service:
+            if not jellyfin_service or not MEDIA_ITEM_ID.fullmatch(item_id):
                 return Response(status=400)
             full_url = f"{jellyfin_service.server_url}/Items/{item_id}/Images/Backdrop"
             headers = {'Authorization': token_auth_header(jellyfin_service.admin_api_key)}
 
         elif service == 'emby':
             emby_service = current_app.config.get('EMBY_SERVICE')
-            if not emby_service:
+            if not emby_service or not MEDIA_ITEM_ID.fullmatch(item_id):
                 return Response(status=400)
             full_url = f"{emby_service.server_url}/Items/{item_id}/Images/Backdrop"
             headers = emby_service.headers

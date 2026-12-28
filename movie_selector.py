@@ -26,7 +26,7 @@ from utils.fetch_movie_links import fetch_movie_links
 from functools import lru_cache
 from utils.settings.routes import settings_bp
 from utils.settings import settings
-from utils.cache_manager import CacheManager
+from utils.cache_manager import CacheManager, remove_plex_tokens_from_cache
 from utils.youtube_trailer import search_youtube_trailer
 from utils.appletv_discovery import scan_for_appletv, pair_appletv, submit_pin, clear_pairing, ROOT_CONFIG_PATH, turn_on_apple_tv, fix_config_format, check_credentials
 from utils.tmdb_service import tmdb_service
@@ -1002,9 +1002,8 @@ def _merge_enrichment(movie_data):
 
 def _apply_image_proxy(movie_data, service):
     """Convert raw media-server image URLs to same-origin proxy URLs."""
-    if service in ('jellyfin', 'emby'):
-        movie_data['poster'] = get_poster_proxy_url(movie_data.get('poster', ''), service)
-        movie_data['background'] = get_backdrop_proxy_url(movie_data.get('background', ''), service)
+    movie_data['poster'] = get_poster_proxy_url(movie_data.get('poster', ''), service)
+    movie_data['background'] = get_backdrop_proxy_url(movie_data.get('background', ''), service)
     return movie_data
 
 
@@ -1068,6 +1067,7 @@ def get_movie_details(movie_id):
         logger.error(f"Error fetching movie details from TMDb: {e}")
         return None
 
+remove_plex_tokens_from_cache()
 load_settings()
 
 from routes.request_routes import request_bp
@@ -2846,7 +2846,7 @@ def service_status():
     })
 
 @app.route('/api/media/test_connection', methods=['POST'])
-@auth_manager.require_auth
+@auth_manager.require_admin
 def test_media_connection():
     """Test connectivity to a media server with the provided credentials."""
     try:
@@ -2985,7 +2985,7 @@ def check_plex_auth(client_id):
         return jsonify({"error": str(e)}), 500
 
 @app.route('/api/plex/libraries', methods=['POST'])
-@auth_manager.require_auth
+@auth_manager.require_admin
 def get_plex_libraries():
     try:
         data = request.json or {}
@@ -3119,7 +3119,7 @@ def get_plex_users():
         return jsonify({"error": "An unexpected error occurred while fetching Plex users."}), 500
 
 @app.route('/api/jellyfin/users', methods=['POST'])
-@auth_manager.require_auth
+@auth_manager.require_admin
 def get_jellyfin_users():
     try:
         data = request.json
@@ -3252,7 +3252,7 @@ def emby_direct_auth():
         return jsonify({"error": str(e)}), 500
 
 @app.route('/api/emby/users', methods=['POST'])
-@auth_manager.require_auth
+@auth_manager.require_admin
 def get_emby_users():
     try:
         data = request.json
@@ -3607,7 +3607,8 @@ def search_movies():
 
         if current_service == 'plex' and PLEX_AVAILABLE:
             movies = g.cache_manager.get_all_plex_movies() if g.cache_manager else []
-            results = [m for m in movies if query in m.get('title', '').lower()][:20]
+            matches = [m for m in movies if query in m.get('title', '').lower()][:20]
+            results = [_apply_image_proxy(m, current_service) for m in matches]
 
         elif current_service == 'jellyfin' and JELLYFIN_AVAILABLE and g.media_service:
             cache_path = '/app/data/jellyfin_all_movies.json'
@@ -3729,8 +3730,7 @@ def random_movies_grid():
             return jsonify({"error": "No available media service"}), 400
 
         if movies_data:
-            if current_service in ('jellyfin', 'emby'):
-                movies_data = [_apply_image_proxy(m, current_service) for m in movies_data]
+            movies_data = [_apply_image_proxy(m, current_service) for m in movies_data]
             return jsonify({
                 "service": current_service,
                 "movies": movies_data
@@ -3853,8 +3853,7 @@ def all_movies_grid():
             return jsonify({"error": "No available media service"}), 400
 
         if movies_data:
-            if current_service in ('jellyfin', 'emby'):
-                movies_data = [_apply_image_proxy(m, current_service) for m in movies_data]
+            movies_data = [_apply_image_proxy(m, current_service) for m in movies_data]
             return jsonify({
                 "service": current_service,
                 "movies": movies_data
@@ -3942,11 +3941,14 @@ def get_user_profile():
 
 @socketio.on('connect', namespace='/poster')
 def poster_connect():
-    print('Client connected to poster namespace')
+    if not auth_manager.verify_auth(request.cookies.get('auth_token')):
+        logger.warning("Rejected unauthenticated connection to poster namespace")
+        return False
+    logger.debug("Client connected to poster namespace")
 
 @socketio.on('disconnect', namespace='/poster')
 def poster_disconnect():
-    print('Client disconnected from poster namespace')
+    logger.debug("Client disconnected from poster namespace")
 
 import atexit
 from apscheduler.schedulers.background import BackgroundScheduler
