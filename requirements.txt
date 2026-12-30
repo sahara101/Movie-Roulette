@@ -5,7 +5,7 @@ aiosignal==1.4.0
 annotated-types==0.8.0
 APScheduler==3.11.3
 async-timeout==5.0.1
-attrs==25.4.0
+attrs==26.1.0
 bidict==0.24.1
 blinker==1.9.0
 cbor2==5.9.0
