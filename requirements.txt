@@ -57,7 +57,7 @@ rsa==4.9.1
 setuptools==84.2.1
 simple-websocket==1.1.0
 six==1.17.0
-srptools==1.0.1
+srptools==2.0.0
 tabulate==0.10.0
 typing-inspection==0.4.4
 typing_extensions==4.16.0
