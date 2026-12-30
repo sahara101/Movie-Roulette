@@ -8,7 +8,7 @@ async-timeout==5.0.1
 attrs==25.4.0
 bidict==0.24.1
 blinker==1.9.0
-cbor2==5.9.0
+cbor2==6.3.0
 certifi==2026.10.23
 cffi==2.1.1
 chacha20poly1305-reuseable==0.13.2
