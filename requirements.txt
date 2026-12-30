@@ -64,7 +64,7 @@ typing_extensions==4.16.0
 tzlocal==5.4.5
 urllib3==2.8.0
 wakeonlan==3.1.0
-webauthn==2.7.1
+webauthn==3.1.0
 websocket-client==1.9.2
 Werkzeug==3.1.9
 wheel==0.48.0
