@@ -10,7 +10,9 @@ Movie Roulette helps you pick a movie from Plex, Jellyfin, or Emby. It supports 
 
 Movie Roulette has two themes, **Cinema** and **Modern (HeroUI)**. Choose one in **Settings → Features → Display → Theme**. Each account keeps its own choice on every device. With sign-in off, each browser does. The [Cinema guide](CINEMA.md) explains every page, the shortcuts and the iPhone Duo layouts.
 
-See it in action in the [v6.0.0 trailer](https://github.com/sahara101/Movie-Roulette/releases/tag/v6.0.0).
+
+https://github.com/user-attachments/assets/7104e6e6-71b9-4a8a-a592-bcacea31e30f
+
 
 ## Cinema
 <div align="center">
