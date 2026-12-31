@@ -15,16 +15,10 @@ def now_playing():
         token = request.cookies.get('auth_token')
         user_data = auth_manager.verify_auth(token)
 
-        if user_data and user_data.get('username'):
-            username = user_data['username']
-            try:
-                card_enabled = auth_manager.db.get_user_preference(
-                    username, 'show_now_watching_card', default=True
-                )
-                if not card_enabled:
-                    return jsonify({'active': False, 'card_enabled': False})
-            except Exception as pref_err:
-                logger.warning(f"Could not read preference for {username}: {pref_err}")
+        if not user_data or not user_data.get('username'):
+            return jsonify(error='Not authenticated'), 401
+        if not auth_manager.preferences(user_data['username'])['show_now_watching_card']:
+            return jsonify(active=False, card_enabled=False)
 
         result = get_now_playing(user_data, current_app._get_current_object())
         if result is None:
@@ -32,4 +26,4 @@ def now_playing():
         return jsonify(result)
     except Exception as e:
         logger.error(f"Error in now_playing endpoint: {e}", exc_info=True)
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': 'Could not load playback status.'}), 503

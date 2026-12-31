@@ -80,10 +80,13 @@ jobs:
       - name: Run tests in the image
         timeout-minutes: 5
         run: |
-          for test in tests/test_*.py; do
-            docker run --rm --network none -v "$PWD/tests:/app/tests:ro" \
-              movie-roulette:test python -m unittest "$test"
-          done
+          docker build -f tests/Dockerfile -t movie-roulette:runner .
+          docker run --rm --network none --tmpfs /app/data -v "$PWD/tests:/app/tests:ro" \
+            movie-roulette:runner python -B -m pytest -q -p no:cacheprovider --ignore=tests/test_secret_exposure.py tests
+          # The upstream credential suite loads its own Flask application and fake servers.
+          docker run --rm --network none --tmpfs /app/data -v "$PWD/tests:/app/tests:ro" \
+            movie-roulette:test python -B -m unittest tests/test_secret_exposure.py
+          docker run --rm --network none --tmpfs /app/data -i movie-roulette:test python - < tests/docker_smoke.py
 
       - name: Build and push AMD64
         uses: docker/build-push-action@v5

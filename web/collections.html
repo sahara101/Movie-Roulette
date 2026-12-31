@@ -2,107 +2,134 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    {% include '_pwa.html' %}
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>Movie Collections</title>
+    {% if cinema_mode %}
+    <link rel="stylesheet" href="/static/style/appearance.css">
+    {% if auth_enabled %}<link rel="stylesheet" href="/static/style/auth.css">{% endif %}
+    <link rel="stylesheet" href="/static/style/cinema.css">
+    <link rel="stylesheet" href="/static/style/franchises.css">
+    {% else %}
     <link rel="stylesheet" href="/static/style/style.css">
     <link rel="stylesheet" href="/static/style/grid.css">
     <link rel="stylesheet" href="/static/style/auth.css">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700;800;900&family=Instrument+Serif:ital@0;1&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css" rel="stylesheet">
-    {% if heroui_theme %}
     <link rel="stylesheet" href="/static/style/heroui-theme.css">
     <link rel="stylesheet" href="/static/style/aceternity-effects.css">
     {% endif %}
+    {% include '_cinema_head.html' %}
+    <link rel="stylesheet" href="/static/style/duo.css">
 </head>
-<body{% if heroui_theme %} class="heroui-theme"{% endif %}>
-    <nav class="main-nav">
-    	<div class="nav-links">
-            <div class="nav-link media-menu">
-                <span class="media-menu-trigger">Movies</span>
-                <div class="media-dropdown">
-                    <a href="/" class="dropdown-item">Movies</a>
+<body{% if cinema_mode %} class="cinema" data-page="collections"{% else %} class="heroui-theme"{% endif %}>
+    {% include '_cinema_nav.html' %}
+    {% if not cinema_mode %}
+    {% include '_modern_nav.html' %}
+    {% endif %}
+    <div class="container franchises" role="main" aria-label="Movie collections">
+        {% if cinema_mode %}<div class="pane-options">{% endif %}
+            <div class="toolbar">
+                {% if cinema_mode %}
+                <div class="franchise-title">
+                    <h1>Collections</h1>
+                    <p id="collection-count" role="status" data-screen-label="Collections" data-screen-detail="Loading…"></p>
+                </div>
+                {% endif %}
+                <div class="search-container" role="search">
+                    {% if cinema_mode %}<div class="franchise-search"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>{% endif %}
+                    <input type="text" id="search-collections" aria-label="Search collections and movies"
+                           placeholder="Search collections…" maxlength="160" autocomplete="off" aria-controls="collection-grid">
+                    <button type="button" id="clear-search-btn" class="clear-search" aria-label="Clear search" hidden>&times;</button>
+                    {% if cinema_mode %}</div>{% endif %}
+                    <button type="button" id="random-collection-btn" class="button" aria-label="Random Collection" disabled>
+                        {% if cinema_mode %}<i class="fa-solid fa-shuffle" aria-hidden="true"></i>{% endif %}
+                        Random Collection
+                    </button>
                 </div>
             </div>
-            <a href="/poster" class="nav-link" target="_blank">Movie Poster</a>
-        
-            {% if auth_enabled %}
-            <div class="nav-link user-menu">
-            	<span class="user-menu-trigger">
-                    <i class="fa-solid fa-user-circle"></i>
-                    <span class="user-name">{{ session.username }}</span>
-            	</span>
-            	<div class="user-dropdown">
-                    {% if not settings_disabled %}
-                    <a href="/settings" class="dropdown-item">
-                    	<i class="fa-solid fa-cog"></i> Settings
-                    </a>
-                    {% endif %}
-                    <a href="/logout" class="dropdown-item">
-                    	<i class="fa-solid fa-sign-out-alt"></i> Logout
-                    </a>
-            	</div>
+            {% if cinema_mode %}
+            <div class="franchise-tools">
+                <div class="franchise-filters" role="group" aria-label="Filter collections">
+                    <button type="button" data-filter="all" aria-pressed="true">All</button>
+                    <button type="button" data-filter="started" aria-pressed="false">In progress</button>
+                    <button type="button" data-filter="ready" aria-pressed="false">Ready to watch</button>
+                    <button type="button" data-filter="missing" aria-pressed="false">Missing movies</button>
+                    <button type="button" data-filter="requested" aria-pressed="false">Requested</button>
+                </div>
+                <select id="sort-collections" aria-label="Sort collections">
+                    <option value="library">Library order</option>
+                    <option value="title">Title A–Z</option>
+                    <option value="progress">Most watched</option>
+                    <option value="size">Most movies</option>
+                </select>
             </div>
-            {% else %}
-            {% if not settings_disabled %}
-            <a href="/settings" class="nav-link">Settings</a>
             {% endif %}
-            {% endif %}
-    	</div>
-    </nav>
-    <div class="container">
-    <div class="toolbar">
-        <div class="search-container">
-            <input type="text" id="search-collections" placeholder="Search collections...">
-            <span id="clear-search-btn" class="clear-search" style="display: none;">&times;</span>
-            <button id="random-collection-btn" class="button">Random Collection</button>
-        </div>
-    </div>
-        <div id="collection-grid" class="collection-grid"></div>
+        {% if cinema_mode %}</div>{% endif %}
+        {% if cinema_mode %}<div class="pane-results">{% endif %}
+            <div id="collection-grid" class="collection-grid" aria-busy="true"></div>
+            <div id="collections-message" class="filters" role="status">
+                <span>Loading collections…</span>
+            </div>
+            <button type="button" id="more-collections" class="filter-shuffle hidden" aria-controls="collection-grid">Show more collections</button>
+        {% if cinema_mode %}</div>{% endif %}
     </div>
 
-    <div id="movie_data_overlay" class="hidden">
+    {% if cinema_mode %}
+    <dialog id="collection_modal" class="hidden" aria-labelledby="franchise-name">
+    {% else %}
+    <div id="movie_data_overlay" role="dialog" aria-modal="true" aria-label="Movie details" class="hidden">
         <div id="movie_data_overlay_content"></div>
     </div>
 
-    <div id="client_prompt" class="hidden">
-        <div id="client_prompt_close" onclick="closeClientPrompt()">
+    <div id="client_prompt" class="hidden" role="dialog" aria-modal="true" aria-label="Choose a playback device">
+        <button type="button" id="client_prompt_close" aria-label="Close device list">
             <svg xmlns="http://www.w3.org/2000/svg" width="42" height="42" viewBox="0 0 24 24">
                 <path d="M24 20.188l-8.315-8.209 8.2-8.282-3.697-3.697-8.212 8.318-8.31-8.203-3.666 3.666 8.312 8.203-8.204 8.278 3.684 3.684 8.215-8.316 8.311 8.202z" />
             </svg>
-        </div>
+        </button>
         <div id="container_list_of_clients">
             <div id="list_of_clients"></div>
         </div>
     </div>
 
-    <div id="collection_modal" class="hidden">
+    <div id="collection_modal" class="hidden" role="dialog" aria-modal="true" aria-labelledby="franchise-name">
+    {% endif %}
         <div class="collection-modal-content">
-            <button id="collection_modal_close" class="close-button" aria-label="Close modal">
+            <button id="collection_modal_close" class="close-button" aria-label="Close collection">
                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
                     <path d="M24 20.188l-8.315-8.209 8.2-8.282-3.697-3.697-8.212 8.318-8.31-8.203-3.666 3.666 8.312 8.203-8.204 8.278 3.684 3.684 8.215-8.316 8.311 8.202z" />
                 </svg>
             </button>
             <div id="collection_info_container"></div>
         </div>
+    {% if cinema_mode %}
+    </dialog>
+    <div class="notice" role="status" id="notice" hidden></div>
+    {% else %}
     </div>
+    {% endif %}
 
-    <div id="loading-overlay" class="hidden">
+    <div id="loading-overlay" class="hidden" role="status">
         <div id="loading-content" class="custom-loading">
-            <h2>Building Collections Cache</h2>
-            <div class="loading-text"><span class="loading-status">Loading collections</span>: <span class="loading-count">0%</span></div>
-            <div id="loading-bar-container">
+            <h2>Preparing collections</h2>
+            <div class="loading-text"><span class="loading-status">Opening your library…</span> <span class="loading-count"></span></div>
+            <div id="loading-bar-container" role="progressbar" aria-label="Building collections cache" aria-valuemin="0" aria-valuemax="100">
                 <div id="loading-progress"></div>
             </div>
         </div>
     </div>
 
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.0.1/socket.io.js"></script>
+    <script src="/static/vendor/socket.io/socket.io.min.js"></script>
+    {% if cinema_mode %}
+    {% include '_cinema_config.html' %}
+    {% else %}
     <script src="/static/js/script.js"></script>
+    {% endif %}
     <script src="/static/js/collections.js"></script>
-    <script src="/static/js/auth.js"></script>
-    {% if heroui_theme %}<script src="/static/js/theme-effects.js"></script>{% endif %}
+    {% if auth_enabled %}{% include '_password.html' %}{% endif %}
+    {% if auth_enabled or not cinema_mode %}<script src="/static/js/auth.js"></script>{% endif %}
+    {% if not cinema_mode %}<script src="/static/js/theme-effects.js"></script>{% endif %}
 </body>
 </html>

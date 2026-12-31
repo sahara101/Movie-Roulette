@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    {% include '_pwa.html' %}
+    <meta name="csrf-token" content="{{ csrf_token() }}">
+    <title>{% block title %}Movie Roulette{% endblock %}</title>
+    <link rel="stylesheet" href="/static/style/appearance.css">
+    {% if auth_enabled or not cinema_mode %}<link rel="stylesheet" href="/static/style/auth.css">{% endif %}
+    <link rel="stylesheet" href="/static/style/cinema.css">
+    {% if not cinema_mode %}
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700;800;900&family=Instrument+Serif:ital@0;1&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/style/heroui-theme.css">
+    <link rel="stylesheet" href="/static/style/aceternity-effects.css">
+    {% endif %}
+    {% include '_cinema_head.html' %}
+    {% block head %}{% endblock %}
+    {% if not cinema_mode %}<link rel="stylesheet" href="/static/style/modern-pages.css">{% endif %}
+    <link rel="stylesheet" href="/static/style/duo.css">
+</head>
+<body class="cinema{% if homepage_mode %} widget{% endif %}{% if not cinema_mode %} heroui-theme{% endif %}" data-page="{{ page }}">
+    {% if not homepage_mode %}
+    {% if cinema_mode %}{% set splash_background = '#0e0f12' %}{% endif %}
+    {% include '_splash.html' %}
+    {% include '_cinema_nav.html' if cinema_mode else '_modern_nav.html' %}
+    {% endif %}
+
+    <main id="main">
+        {% block main %}{% endblock %}
+        <section class="wrap status-panel" id="messageContainer" aria-live="polite" hidden>
+            <div class="status-inner">
+                <img src="/static/icons/reel.svg" class="status-reel" alt="" width="50" height="50">
+                <h1 id="statusTitle">Finding your library</h1>
+                <p id="statusHint"></p>
+                <progress id="progress" max="1" hidden></progress>
+                <div class="actions">
+                    <button class="action primary" id="retryButton" hidden>Try again</button>
+                    {% if not settings_disabled and not homepage_mode %}<a href="/settings" class="action" id="settingsLink" hidden>Settings</a>{% endif %}
+                </div>
+            </div>
+        </section>
+    </main>
+    {% if not homepage_mode %}
+    {% if page != 'requests' %}
+    <footer class="wrap library-footer" hidden>
+        <div class="library-info">
+            <label id="serviceLabel">
+                <i class="fa-solid fa-server" aria-hidden="true"></i>
+                <select id="switch_service" aria-label="Media server"></select>
+                <i class="fa-solid fa-chevron-down"></i>
+            </label>
+            <span id="librarySummary"></span>
+        </div>
+        <div class="footer-controls">
+        {% if not settings_disabled %}<a class="text-btn" href="/settings#tracking" title="Watch tracking"><i class="fa-solid fa-link"></i> {% if tracking_enabled and tracking_provider == 'simkl' %}SIMKL{% elif tracking_enabled and tracking_provider == 'trakt' %}Trakt{% elif tracking_enabled and tracking_provider == 'watchlo' %}Watchlo{% else %}Watch tracking{% endif %}</a>{% endif %}
+        {# Modern switches back in Settings, unless an administrator turned Settings off. #}
+        {% if cinema_mode or settings_disabled %}<button type="button" class="text-btn" data-change-view="{{ 'modern' if cinema_mode else 'cinema' }}"><i class="fa-solid fa-palette" aria-hidden="true"></i> {{ 'Modern' if cinema_mode else 'Cinema' }} theme</button>{% endif %}
+        <button id="shortcutsButton" class="text-btn"><i class="fa-regular fa-keyboard"></i> Shortcuts</button>
+        </div>
+    </footer>
+    {% if use_filter and cinema_mode %}
+    <dialog id="searchDialog" class="panel" aria-labelledby="searchTitle">
+        <div class="panel-head"><h2 id="searchTitle">Search your library</h2><button class="icon-btn" data-close aria-label="Close search"><i class="fa-solid fa-xmark"></i></button></div>
+        <label class="input-shell"><i class="fa-solid fa-magnifying-glass"></i>
+            <input id="movie_search" type="search" autocomplete="off" placeholder="Search by movie title" aria-label="Movie title" maxlength="160" autofocus>
+        </label>
+        <div id="search_results" class="row-list" aria-live="polite"></div>
+    </dialog>
+    {% endif %}
+    {% endif %}
+    {% if auth_enabled %}{% include '_password.html' %}{% endif %}
+    <div class="notice" role="status" id="notice" hidden></div>
+    {% endif %}
+    {% include '_cinema_config.html' %}
+    {% if auth_enabled or not cinema_mode %}<script src="/static/js/auth.js" defer></script>{% endif %}
+    {% if not cinema_mode %}<script src="/static/js/theme-effects.js" defer></script>{% endif %}
+    {% block scripts %}<script type="module" src="/static/js/cinema/script.js"></script>{% endblock %}
+</body>
+</html>

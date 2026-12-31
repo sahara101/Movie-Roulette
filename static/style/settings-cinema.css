@@ -1,0 +1,558 @@
+/* Controls shared by Cinema and Modern. */
+.settings-page .settings-loading {
+    margin: 0; padding: 48px 20px; text-align: center; font-weight: 500; color: #d3d4d8;
+}
+.settings-loading a { color: #ffbf47; }
+.settings-page .settings-tabs .tab { text-decoration: none; }
+.settings-tabs .tab small { display: block; opacity: .85; font-size: 12px; font-weight: 500; }
+.settings-page:not(.cinema-mode) .settings-tabs .tab small { display: none; }
+.settings-page:not(.cinema-mode) .settings-tabs .tab i { margin-right: 4px; }
+.settings-page .donate-button { border: 0; font-family: inherit; cursor: pointer; }
+.settings-page .dropdown.active .dropdown-content { display: block; }
+.settings-page .settings-header .dropdown-content { z-index: 4; }
+.settings-page .toggle { display: block; padding: 0; border: 0; }
+.settings-page .toggle[aria-busy] { cursor: progress; }
+.settings-page .setting-field-info label[for] { cursor: pointer; }
+.settings-page .smart-tv-section .tv-controls {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px;
+}
+.settings-page .tv-controls .discover-button { width: auto; margin: 0; }
+.settings-page .smart-tv-section .tv-list { margin: 18px 0 0; }
+.settings-page .smart-tv-section .no-tvs { border-radius: 10px; }
+.settings-page .theme-options {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px;
+    background: #0c0d12; padding: 5px; border-radius: 14px; margin-top: 12px;
+    border: 1px solid #ffffff20;
+}
+.settings-page .theme-options button {
+    display: flex; align-items: center; justify-content: center; gap: 9px;
+    padding: 8px 4px; min-height: 44px; margin: 0; width: auto; border-radius: 9px;
+    font: inherit; font-size: 15px; font-weight: 650; color: #b6b8c2;
+    background: transparent; border: 1px solid transparent; cursor: pointer;
+}
+.settings-page .theme-options button:hover { color: white; background: #ffffff10; }
+.settings-page .theme-options [aria-pressed="true"] {
+    color: #ffca65; background: #ffbf471c; border-color: #ffbf47aa; cursor: default;
+}
+.settings-page .theme-options button:focus-visible { outline: 2px solid #ffbf47; outline-offset: 2px; }
+.settings-page #themeError:not(:empty) { color: #ff948a; margin-top: 8px; }
+@media (max-width: 380px) {
+    .settings-page .theme-options button { gap: 6px; font-size: 13px; }
+}
+.settings-page .backdrop-options {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(6px, 1.2vw, 14px);
+    max-width: 580px; margin-top: 12px;
+}
+.settings-page .setting-field .backdrop-choice {
+    display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; position: relative; gap: 8px; padding: 4px 4px 9px; margin: 0;
+    color: #d3d4dc; font-size: 14px; cursor: pointer; text-align: center;
+    border: 1px solid #ffffff36; border-radius: 12px; background: #101115;
+}
+.backdrop-choice input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.settings-page .setting-field .backdrop-choice:has(:checked) {
+    color: #ffbf47; border-color: currentColor; box-shadow: inset 0 0 0 1px currentColor;
+}
+.backdrop-choice:has(:focus-visible) { outline: 2px solid #ffbf47; outline-offset: 3px; }
+.backdrop-choice:has(:checked)::after {
+    content: ""; position: absolute; right: 10px; top: 10px; width: 13px; height: 13px;
+    background: #ffbf47; border: 2px solid #141419; border-radius: 50%; box-shadow: 0 0 0 1px #ffbf47;
+}
+.backdrop-preview { overflow: hidden; border-radius: 8px; aspect-ratio: 1.9; width: 100%; }
+.backdrop-preview::before {
+    display: block; content: ""; width: 100%; height: 100%; background: url(/static/images/projector.webp) 70% center / cover;
+}
+.backdrop-choice [value="faded"] + .backdrop-preview::before { opacity: .22; }
+.backdrop-choice [value="glow"] + .backdrop-preview::before { filter: blur(9px) brightness(.48) saturate(1.8); transform: scale(1.3); }
+@media (max-width: 460px) {
+    .settings-page .setting-field .backdrop-choice { font-size: 12px; }
+    .settings-page .tv-controls .discover-button { flex: 1 1 auto; justify-content: center; }
+}
+.settings-page .setting-input[aria-invalid] { border-color: #ff948a; }
+.settings-page .setting-toggle-control { max-width: 46%; }
+.settings-page .tracking-provider-state { white-space: normal; overflow-wrap: anywhere; }
+.settings-page .settings-content :is(.error-message,.success-message,.info-message) {
+    position: static; transform: none; min-width: 0; overflow-wrap: anywhere;
+}
+.settings-page .setup-message { margin: 0 0 20px; border-radius: 12px; padding: 18px 22px; color: #ffcc69; }
+.settings-page .setup-message h2 { font-size: 19px; margin: 0; }
+.settings-page .setup-message p { font-size: 15px; line-height: 1.5; font-weight: 450; margin: 5px 0 0; }
+
+/* The feedback has its own positioning context, outside the form and any scroll panel. */
+.settings-feedback {
+    position: fixed; z-index: 11000; inset: auto 16px calc(22px + env(safe-area-inset-bottom));
+    display: grid; justify-items: center; gap: 8px; pointer-events: none; text-align: left;
+    font: 600 14px/1.45 var(--font, system-ui, sans-serif); overflow-wrap: anywhere;
+}
+.settings-feedback > * {
+    box-sizing: border-box; width: fit-content; max-width: min(100%, 520px); margin: 0;
+    border-radius: 12px; box-shadow: 0 8px 26px #0006; color: #17181d;
+}
+#settingsNotice:not(:empty) { padding: 11px 17px; background: #f7f6f3; }
+#settingsNotice[data-kind=success]:not(:empty)::before {
+    content: '✓'; margin-right: 9px; color: #087546; font-weight: 800;
+}
+.settings-problem {
+    display: none; background: #512324; border: 1px solid #ff9a904d; color: #ffefee;
+    padding: 6px 6px 6px 16px; pointer-events: auto; gap: 8px; align-items: center;
+}
+.settings-problem.visible { display: flex; }
+#settingsError { max-height: 33dvh; overflow-y: auto; }
+.settings-problem button, .finder-bar button {
+    background: none; border: 0; padding: 0; color: inherit; font-size: 16px;
+    flex: none; width: 36px; height: 36px; border-radius: 8px; cursor: pointer;
+}
+.settings-problem button:hover, .finder-bar button:hover { background: #ffffff19; }
+
+/* Find settings by their labels or service names, without indexing account values. */
+#findSetting {
+    display: inline-flex; gap: 11px; align-items: center; border: 1px solid #ffffff26;
+    background: #ffffff0a; color: #d3d4d8; height: 40px; padding: 0 12px;
+    font: 550 14px var(--font, system-ui, sans-serif); border-radius: 10px; cursor: pointer;
+}
+#findSetting:hover { background: #ffffff17; color: #faf9f7; }
+#findSetting kbd, .finder-footer kbd {
+    display: inline-block; font: 600 12px var(--font, system-ui, sans-serif); padding: 2px 6px;
+    border: 1px solid #ffffff26; color: #c1c2ca; border-radius: 5px;
+}
+#findSetting kbd, .finder-footer kbd:last-child { margin-left: 22px; }
+#settingsSearch {
+    box-sizing: border-box; color: #faf9f7; background: #1a1b20; padding: 0;
+    border: 1px solid #ffffff26; border-radius: 18px; width: min(560px, 100% - 32px);
+    box-shadow: 0 30px 100px #0009; max-height: 86dvh; margin: min(12dvh, 132px) auto auto;
+    font: 500 15px/1.45 var(--font, system-ui, sans-serif); text-align: left;
+}
+#settingsSearch::backdrop { background: #06070ac2; backdrop-filter: blur(7px); }
+.finder-bar, .finder-footer { display: flex; align-items: center; gap: 14px; color: #b6b7c1; }
+.finder-bar { border-bottom: 1px solid #ffffff20; padding: 12px 14px 12px 22px; }
+#settingQuery { flex: 1; width: 0; min-width: 0; background: none; border: 0; color: #faf9f7; font: inherit; font-size: 17px; padding: 0; }
+#settingQuery::-webkit-search-cancel-button { display: none; }
+#settingQuery:focus-visible { outline: none; }
+#settingQuery::placeholder { color: #a4a6b0; }
+.finder-bar:focus-within { color: #ffbf47; border-bottom-color: #ffbf4766; }
+#settingMatches { margin: 0; padding: 8px; list-style: none; overflow-y: auto; max-height: min(46dvh, 425px); overscroll-behavior: contain; }
+#settingMatches li { cursor: pointer; padding: 10px 15px; border-radius: 11px; font-weight: 640; display: grid; gap: 2px; }
+#settingMatches small { color: #b6b7c1; font-size: 13px; font-weight: 490; }
+#settingMatches li:hover { background: #ffffff14; }
+#settingMatches [aria-selected=true] { background: #ffbf4717; color: #ffbf47; }
+.finder-footer { justify-content: space-between; padding: 14px 22px; border-top: 1px solid #ffffff20; font-size: 13px; }
+#settings-root .setting-field.search-hit { background: #ffbf4712; box-shadow: 0 0 0 6px #ffbf4712; }
+
+/* Cinema layout. Original and Modern keep their own palettes and navigation. */
+body.cinema-mode.settings-page {
+    --settings-left: max(var(--gutter), var(--safe-left, 0px) + 12px);
+    --settings-right: max(var(--gutter), var(--safe-right, 0px) + 12px);
+    --settings-width: min(1216px, 100%);
+    width: auto; min-height: 100svh; overflow-x: initial;
+    /* The page sections and the navigation already keep clear of the side insets. */
+    padding-inline: 0;
+    color: var(--text); background: var(--ink); font: 16px/1.5 var(--font); -webkit-font-smoothing: antialiased;
+}
+.cinema-mode.settings-page :is(#settings-root, .bottom-links, .settings-disabled) {
+    padding-inline: var(--settings-left) var(--settings-right);
+}
+.cinema-mode.settings-page *, .cinema-mode.settings-page *::before, .cinema-mode.settings-page *::after { box-sizing: border-box; }
+.cinema-mode.settings-page :is(button,input,select,textarea) { font-family: var(--font); }
+.cinema-mode.settings-page :is(button,select):not(:disabled) { cursor: pointer; }
+.cinema-mode.settings-page :focus-visible { outline: 2px solid var(--bright); outline-offset: 3px; }
+.cinema-mode.settings-page .settings-container {
+    width: var(--settings-width); max-width: none; padding: clamp(26px, 3.3vw, 48px) 0 16px;
+    display: grid; grid-template-columns: minmax(210px, 20%) minmax(0, 1fr);
+    gap: clamp(22px, 2.45vw, 34px) 4%; align-items: start;
+}
+.cinema-mode .settings-header { grid-column: 1 / -1; margin: 0; gap: 12px; }
+.cinema-mode .settings-header h1 {
+    font-size: clamp(34px, 3.55vw, 48px); line-height: 1.1; font-weight: 790; letter-spacing: -.052em;
+    color: var(--text);
+}
+.cinema-mode .settings-header .back-button { display: none; }
+.cinema-mode .settings-header .donate-button {
+    width: auto; height: 40px; padding: 8px 14px; color: var(--soft); background: none;
+    font-size: 14px; border-radius: 10px; border: 1px solid var(--line); font-weight: 630;
+}
+.cinema-mode .settings-header .donate-button i { color: #ffaba9; font-size: 14px !important; top: 0; }
+.cinema-mode .settings-header .donate-button:hover { background: var(--hover); }
+.cinema-mode .dropdown-content { background: var(--panel); border: 1px solid var(--line); padding: 5px; }
+.cinema-mode .dropdown-content a { font-size: 14px; border-radius: 6px; font-weight: 580; }
+.cinema-mode .dropdown-content a:hover { background: var(--hover); color: var(--text); }
+.cinema-mode .settings-tabs {
+    display: flex; flex-direction: column; gap: 5px; margin: 0; padding: 0;
+    border: 0; position: sticky; top: 24px; overflow: visible;
+}
+.cinema-mode .settings-tabs .tab {
+    display: flex; gap: 14px; align-items: center; padding: 13px 15px; margin: 0;
+    background: none; border: 0; border-radius: 11px; font-size: 15px; font-weight: 630;
+    color: #b6b7c1; white-space: normal; text-align: left; line-height: 1.35;
+    transition: color .16s, background-color .16s;
+}
+.cinema-mode .settings-tabs .tab i { text-align: center; width: 18px; font-size: 15px; }
+.cinema-mode .settings-tabs .tab small { margin-top: 3px; font-size: 12.5px; }
+.cinema-mode .settings-tabs .tab:hover { color: var(--text); background: var(--hover); }
+.cinema-mode .settings-tabs .tab.active { color: var(--gold); background: #ffbf4717; }
+.cinema-mode .settings-content { min-width: 0; container: preferences / inline-size; }
+.cinema-mode .settings-section {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 17px;
+    padding: clamp(18px, 2.2vw, 30px); color: var(--text); margin: 0 0 20px;
+}
+.cinema-mode .settings-section h2 {
+    margin: 0; font-size: 23px; line-height: 1.3; letter-spacing: -.035em; color: var(--text); font-weight: 725;
+}
+.cinema-mode .settings-section > h2 { margin-bottom: 5px; }
+.cinema-mode .settings-section .setting-field {
+    color: var(--soft); padding: 19px 0; margin: 0; min-width: 0; border-bottom: 1px solid #ffffff15;
+    overflow-wrap: anywhere;
+}
+.cinema-mode .settings-section .setting-field:last-child { padding-bottom: 0; border: 0; }
+.cinema-mode .setting-field label { color: var(--text); font-size: 15px; font-weight: 650; }
+.cinema-mode .setting-field label:empty { display: none; }
+.cinema-mode .setting-description { font-size: 14px; line-height: 1.5; color: #b1b2bc; }
+.cinema-mode .setting-field > .setting-description { margin: -4px 0 12px; }
+.cinema-mode .setting-description a { color: var(--gold); }
+.cinema-mode .feature-group-title { border: 0; padding: 22px 0 0; margin: 0; font-size: 12px; color: var(--gold); }
+.cinema-mode .feature-group:last-child { margin-bottom: 0; }
+.cinema-mode .feature-group:not(:last-child) { margin-bottom: 10px; }
+.cinema-mode .settings-section .toggle { width: 46px; height: 26px; border-radius: 30px; background: #50525b; }
+.cinema-mode .settings-section .toggle::after { top: 4px; left: 4px; width: 18px; height: 18px; background: var(--text); }
+.cinema-mode .settings-section .toggle.active { background: var(--gold); }
+.cinema-mode .settings-section .toggle.active::after { background: #211a0d; transform: translateX(20px); }
+.cinema-mode .settings-section .toggle:not(:disabled)::before { content: ''; position: absolute; inset: -9px 0; }
+.cinema-mode .field-input-wrapper { position: relative; display: flex; align-items: center; }
+.cinema-mode .field-prefix-icon { position: absolute; left: 14px; font-size: 13px; color: var(--muted); pointer-events: none; }
+.cinema-mode :is(.setting-input,.custom-modal-input) {
+    background: var(--well); border: 1px solid #ffffff30; color: var(--text); border-radius: 9px;
+    padding: 10px 14px; height: auto; width: 100%; min-height: 44px; margin: 0; font-size: 15px; line-height: 1.45; min-width: 0;
+}
+.cinema-mode .field-input-wrapper .setting-input { padding-left: 38px; }
+.cinema-mode .setting-input:focus { border-color: var(--gold); outline: 0; box-shadow: 0 0 0 3px #ffbf4722; }
+.cinema-mode .setting-input:disabled { opacity: .7; }
+.cinema-mode .setting-input::placeholder { color: #999ba6; }
+.cinema-mode .setting-input option { color: var(--text); background: var(--ink); }
+.cinema-mode .input-group { display: flex; flex-direction: column; align-items: stretch; gap: 10px; margin: 0; }
+.cinema-mode .input-group > label { margin: 4px 0 -4px; font-size: 14px; color: var(--soft); }
+.cinema-mode .env-override { color: #e4c997; font-size: 13px; background: #ffbf470a; padding: 5px 10px; border-color: #ffbf4799; }
+.cinema-mode .settings-section .setting-toggle-control .env-override { padding: 0; background: none; border: none; text-align: right; }
+
+/* Server credentials, connection states and settings actions. */
+.cinema-mode .section-service-header, .cinema-mode .section-header-info {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 12px;
+}
+.cinema-mode .section-service-header { padding-bottom: 18px; border-bottom: 1px solid var(--line); }
+.cinema-mode .section-service-logo { width: 30px; height: 30px; object-fit: contain; }
+.cinema-mode .section-status-badge {
+    display: inline-flex; align-items: center; gap: 6px; border-radius: 20px; font-size: 12px;
+    color: #b6b7c1; background: #ffffff0f; padding: 4px 10px; font-weight: 630;
+}
+.cinema-mode .section-status-badge::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.cinema-mode .badge-active { color: #81ddaf; background: #3ce09b13; }
+.cinema-mode .service-test-row { margin-left: auto; display: grid; justify-items: end; gap: 4px; }
+.cinema-mode .test-error-label { color: #ffaba9; font-size: 13px; overflow-wrap: anywhere; }
+.cinema-mode .test-error-label:empty { display: none; }
+.cinema-mode :is(.service-test-button,.auth-reconnect-btn,.auth-cancel-btn,.lib-edit-btn,.discover-button,.cancel-button,.tv-action) {
+    display: inline-flex; align-items: center; justify-content: center; gap: 9px;
+    width: fit-content; max-width: 100%; min-height: 36px; height: auto; margin: 0; padding: 8px 13px;
+    background: #ffffff09; border: 1px solid #ffffff26; color: var(--soft); border-radius: 9px;
+    font-size: 14px; font-weight: 650; line-height: 1.4; box-shadow: none; transition: background-color .16s, color .16s;
+}
+.cinema-mode :is(.service-test-button,.auth-reconnect-btn,.auth-cancel-btn,.lib-edit-btn,.discover-button,.cancel-button,.tv-action):not(:disabled):hover {
+    color: var(--text); background: var(--hover); border-color: #ffffff45; transform: none; box-shadow: none;
+}
+.cinema-mode .service-test-button.test-success { color: #81ddaf; }
+.cinema-mode .service-test-button.test-error { color: #ffaba9; }
+.cinema-mode .discover-button { min-height: 42px; }
+.cinema-mode :is(.discover-button,.tv-action) i { color: var(--gold); }
+.cinema-mode .tv-action.delete { background: #ff857c10; border-color: #ff857c55; color: #ffaba9; }
+.cinema-mode .tv-action.delete:not(:disabled):hover { background: #ff857c24; border-color: #ff857c88; color: #ffc4c2; }
+.cinema-mode .tv-action.delete i { color: inherit; }
+.cinema-mode .discover-button:disabled { opacity: .6; }
+.cinema-mode .auth-login-form:not(.hidden) { display: flex; flex-direction: column; gap: 9px; }
+.cinema-mode .auth-login-form label { margin: 0; color: var(--soft); font-size: 14px; }
+.cinema-mode .auth-login-form input { margin-bottom: 6px; }
+.cinema-mode :is(.emby-login-methods,.libraries-edit-row,.libraries-pill-row,.credentials-configured-card):not(.hidden) {
+    display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
+}
+.cinema-mode .libraries-edit-row input { flex: 1 1 200px; width: auto; }
+.cinema-mode .credentials-configured-header { font-size: 14px; font-weight: 600; color: #81ddaf; }
+.cinema-mode .credentials-configured-header i { margin-right: 4px; }
+.cinema-mode .credential-row { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
+.cinema-mode .credential-dots { color: #93949d; letter-spacing: 1px; }
+.cinema-mode .lib-pill { display: inline-block; font-size: 14px; background: #ffffff12; padding: 6px 12px; border-radius: 16px; }
+.cinema-mode :is(.auth-reconnect-btn,.libraries-pill-row .lib-edit-btn) { margin-left: auto; }
+.cinema-mode :is(.submit-button,.manual-button,.trakt-connect-button:not(.connected)) {
+    background: var(--gold); color: #17130b; font-size: 14px; font-weight: 700; border: 0;
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    padding: 10px 17px; min-height: 42px; margin: 0; width: fit-content; max-width: 100%; border-radius: 9px;
+}
+.cinema-mode :is(.submit-button,.manual-button,.trakt-connect-button:not(.connected)):not(:disabled):hover { background: var(--bright); transform: none; }
+.cinema-mode .trakt-connect-button.connected { background: #ff857c10; border: 1px solid #ff857c55; color: #ffaba9; min-height: 42px; font-size: 14px; }
+.cinema-mode .tracking-provider-control { width: 100%; border: 0; border-radius: 0; background: none; gap: 12px; padding: 8px 0; }
+.cinema-mode .tracking-provider-option { gap: 8px; padding: 21px 8px; border: 1px solid var(--line); background: var(--well); border-radius: 12px; }
+.cinema-mode .tracking-provider-option.active { background: #ffbf4710; color: var(--gold); border-color: var(--gold); }
+.cinema-mode .tracking-provider-name { font-size: 17px; font-weight: 690; gap: 9px; }
+.cinema-mode .tracking-provider-logo { width: 22px; height: 22px; }
+.cinema-mode i.tracking-provider-logo { font-size: 18px; line-height: 22px; }
+.cinema-mode .tracking-provider-state { font-size: 13px; color: #b6b7c1; }
+.cinema-mode .tracking-provider-option .tracking-provider-state.is-connected { color: #81ddaf; opacity: 1; }
+.cinema-mode .tracking-provider-state.needs-setup { color: #ffd17a; }
+.cinema-mode :is(.simkl-pin-dialog,.trakt-device-dialog) :is(h3,.dialog-note,.dialog-buttons) { justify-content: center; }
+.cinema-mode .trakt-confirm-dialog .dialog-note i { color: var(--gold); }
+.settings-page .changelog-content strong { font-weight: 650; }
+.cinema-mode .changelog { background: var(--well); border: 1px solid var(--line); border-radius: 12px; }
+.cinema-mode .changelog :is(h4, a) { color: var(--gold); }
+.cinema-mode .trakt-confirm-dialog .changelog-content { font-weight: inherit; }
+/* Only the notes scroll, so the buttons stay in view. */
+.cinema-mode .dialog-content:has(> .changelog) { display: flex; flex-direction: column; gap: 14px; padding: 24px; }
+.cinema-mode .dialog-content:has(> .changelog) > * { margin: 0; flex-shrink: 0; }
+.cinema-mode .dialog-content > .changelog { max-height: none; min-height: 80px; flex-shrink: 1; }
+@media (max-height: 420px) {
+    .cinema-mode .dialog-content:has(> .changelog) { gap: 9px; padding: 14px 18px; }
+    .cinema-mode .dialog-content > .changelog { padding: 12px 16px; }
+}
+.cinema-mode .dialog-separator, .cinema-mode .dialog-separator span { background: none; color: var(--muted); font-size: 14px; }
+.cinema-mode :is(.dialog-content,.custom-modal-content,.settings-modal-content,.current-config,.library-select,.users-container,.cache-admin-section,.cache-service-card,.user-item,.tv-entry) {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 14px; color: var(--text);
+}
+.cinema-mode :is(.library-select,.users-container,.cache-admin-section) { background: var(--well); }
+.cinema-mode .cache-admin-section .cache-explanation { margin: 0 0 18px; max-width: 77ch; }
+.cinema-mode .cache-service-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 236px), 1fr)); gap: 14px; }
+.cinema-mode .cache-service-card { min-width: 0; }
+.cinema-mode .cache-stat-row { flex-wrap: wrap; gap: 4px 10px; line-height: 1.4; }
+.cinema-mode .cache-stat-row span:last-child { color: var(--text); font-variant-numeric: tabular-nums; }
+.cinema-mode .cache-admin-section button:disabled { opacity: .52; cursor: default; }
+.cinema-mode :is(.dialog-content,.custom-modal-content,.settings-modal-content) {
+    width: min(520px, 100% - 32px); margin: 0; max-height: 90dvh; overflow-y: auto; overflow-wrap: anywhere;
+}
+.cinema-mode .dialog-content :is(h3,h2), .cinema-mode .custom-modal-content :is(h2,h3) { color: var(--text); }
+.cinema-mode :is(.dialog-buttons,.tv-controls,.user-item,.user-name,.device-actions,.device-info-header,.auth-buttons-group) { flex-wrap: wrap; }
+.cinema-mode .dialog-buttons { gap: 10px; }
+.cinema-mode .settings-disabled { max-width: 760px; padding: 50px 20px; margin: 0 auto; color: var(--text); }
+.cinema-mode .settings-disabled pre { padding: 20px; border-radius: 12px; background: var(--panel); white-space: pre-wrap; overflow-wrap: anywhere; }
+.cinema-mode .settings-disabled .back-button { width: fit-content; background: var(--gold); }
+.cinema-mode .bottom-links { position: static; width: var(--settings-width); margin: 0 auto 32px; }
+.cinema-mode .bottom-links .version-label { position: static; color: var(--muted); background: none; border: 0; padding: 0; gap: 7px; }
+
+@media (min-width: 1000px) {
+    .cinema-mode .settings-section:is([data-service],[data-view="requests"]) .section-fields-body > .setting-field:not(.setting-toggle-row) {
+        display: grid; grid-template-columns: minmax(155px, 26%) minmax(0, 1fr);
+        column-gap: 22px; row-gap: 5px; align-items: center;
+    }
+    .cinema-mode .settings-section:is([data-service],[data-view="requests"]) .setting-field > label { margin: 0; }
+    .cinema-mode .settings-section:is([data-service],[data-view="requests"]) .setting-field > :is(.env-override,.setting-description) { grid-column: 2; margin: 0; }
+}
+@media (max-height: 570px) {
+    .cinema-mode .settings-tabs { position: static; }
+}
+@media (max-width: 960px) {
+    .cinema-mode.settings-page .settings-container { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+    .cinema-mode .settings-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); position: static; }
+    .cinema-mode .settings-tabs .tab { gap: 9px; font-size: 14px; padding: 11px 9px; }
+    .settings-page:has(.mr-top .mr-links) .settings-feedback { bottom: calc(76px + env(safe-area-inset-bottom)); }
+}
+@media (max-width: 740px) {
+    .cinema-mode .settings-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px; }
+    .cinema-mode .settings-tabs .tab { padding: 10px 12px; }
+    .cinema-mode .settings-tabs .tab small { font-size: 12px; }
+    .cinema-mode .settings-section h2 { font-size: 21px; }
+    .cinema-mode .setting-input { font-size: 16px; }
+    .cinema-mode .settings-header { flex-direction: row; flex-wrap: nowrap; align-items: center; }
+    .cinema-mode .header-controls { width: auto; gap: 8px; }
+    .settings-page .header-controls .dropdown-content { min-width: 142px !important; }
+    #findSetting { justify-content: center; height: 40px; width: 40px; padding: 0; }
+    #findSetting span, #findSetting kbd, .finder-footer [aria-hidden] { display: none; }
+    #settingsSearch { margin-top: 6dvh; }
+    .finder-bar { padding: 10px 12px 10px 18px; }
+    #settingMatches { max-height: min(53dvh, 330px); }
+}
+@media (max-width: 520px) {
+    body.cinema-mode.settings-page { --gutter: 16px; }
+}
+/* A pane of an unfolded screen can be just as narrow as the cover. */
+@container preferences (max-width: 488px) {
+    .cinema-mode .settings-section { padding: 17px; }
+    .cinema-mode .settings-section .setting-field { padding-top: 16px; }
+    .cinema-mode .settings-section .setting-field:not(:last-child) { padding-bottom: 16px; }
+    .cinema-mode .section-service-header, .cinema-mode .section-header-info { gap: 8px; }
+    .cinema-mode .section-service-logo { width: 24px; height: 24px; }
+    .cinema-mode .section-status-badge { font-size: 11px; padding: 3px 7px; }
+    .cinema-mode .service-test-button { font-size: 13px; padding: 7px 10px; }
+    .cinema-mode .credentials-configured-card .credentials-list { order: 3; width: 100%; }
+    .cinema-mode .tracking-provider-control { gap: 6px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .cinema-mode .tracking-provider-option { gap: 5px; padding: 14px 4px; justify-content: flex-start; }
+    .cinema-mode .tracking-provider-name { flex-direction: column; font-size: 15px; }
+    .cinema-mode .tracking-provider-state { font-size: 12px; }
+    .cinema-mode .tracking-provider-state i { display: none; }
+    .cinema-mode .trakt-connect-button { width: 100%; justify-content: center; }
+    .cinema-mode .cache-service-grid { grid-template-columns: minmax(0, 1fr); }
+    .cinema-mode .tv-controls { gap: 9px; }
+    .cinema-mode .settings-section .discover-button { width: 100%; }
+    .cinema-mode .tv-actions { flex: 1 1 100%; }
+    .cinema-mode .tv-action { flex: 1 1 auto; padding-inline: 8px; white-space: nowrap; }
+}
+@container preferences (max-width: 330px) {
+    .cinema-mode .settings-section { padding: 14px; }
+    .cinema-mode .tv-action i { display: none; }
+    .cinema-mode .tracking-provider-control { grid-template-columns: minmax(0, 1fr); }
+    .cinema-mode .tracking-provider-option { flex-direction: row; justify-content: space-between; padding: 12px; }
+    .cinema-mode .tracking-provider-name { flex-direction: row; }
+    .cinema-mode .tracking-provider-state { text-align: right; }
+}
+@media (max-width: 380px) {
+    .cinema-mode .settings-tabs .tab { font-size: 13px; padding: 10px 6px; gap: 7px; }
+    .cinema-mode .settings-header .donate-button { padding: 8px; }
+    .cinema-mode .section-status-badge::before, .cinema-mode .service-test-button i { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .settings-page #settings-root * { transition: none; animation: none; }
+}
+
+/* Preserve vertical room for the active pane. The existing tab handler
+   scrolls the current category into view when the list is horizontal. */
+[data-standalone] .cinema-mode.settings-page :is(input:not([type=checkbox],[type=radio]),select,textarea) {
+    font-size: max(16px, 1em);
+    scroll-margin-block: 14px;
+}
+[data-standalone] .settings-page :is(.settings-tabs .tab,.donate-button,#findSetting,.discover-button,
+    .service-test-button,.tv-action,.apple-tv-panel button,.finder-bar button) { min-height: 44px; }
+[data-standalone] .settings-page .finder-bar button { width: 44px; }
+[data-standalone] .settings-page .settings-header { gap: 8px; }
+@media (max-width: 960px) {
+    [data-standalone] .cinema-mode.settings-page .settings-container {
+        padding-block: 16px 0; gap: 14px;
+    }
+    [data-standalone] .settings-page .settings-header h1 { font-size: 30px; }
+    [data-standalone] .settings-page .settings-tabs .tab { gap: 8px; padding: 9px; }
+}
+[data-standalone] .settings-page #findSetting { min-width: 44px; }
+[data-side-nav] .cinema-mode.settings-page .header-controls #findSetting { display: none; }
+.settings-category { display: none; }
+@media (min-width: 620px) and (max-width: 960px) {
+    [data-standalone] .cinema-mode.settings-page .settings-container {
+        grid-template-columns: minmax(158px, 24%) minmax(0, 1fr);
+    }
+    [data-standalone] .cinema-mode.settings-page .settings-tabs {
+        display: flex; flex-direction: column; gap: 4px;
+    }
+}
+@media (max-height: 520px) {
+    [data-standalone] .cinema-mode.settings-page .settings-container { padding-top: 10px; row-gap: 10px; }
+    [data-standalone] .settings-page .settings-header h1 { font-size: 27px; }
+    [data-standalone] .settings-page .settings-section { padding: 14px 16px; }
+    [data-standalone] .settings-page .settings-section .setting-field { padding-top: 12px; }
+    [data-standalone] .settings-page .settings-section .setting-field:not(:last-child) { padding-bottom: 12px; }
+    [data-standalone] .settings-page .finder-footer { padding-block: 8px; }
+    [data-standalone] .settings-page .finder-footer [aria-hidden] { display: none; }
+}
+
+/* Keep all permitted categories within reach on the outside screen. */
+html:is([data-pwa-layout="cover"], [data-pwa-layout="short"]) .cinema-mode.settings-page .settings-container {
+    grid-template-columns: minmax(0, 1fr);
+}
+html:is([data-pwa-layout="cover"], [data-pwa-layout="short"]) .cinema-mode.settings-page .settings-tabs { display: none; }
+:is([data-pwa-layout="cover"], [data-pwa-layout="short"]) .cinema-mode .settings-category {
+    display: grid; position: relative; align-items: center; min-width: 0; margin: 0;
+}
+.settings-category i { position: absolute; pointer-events: none; color: var(--gold); }
+.settings-category i:first-child { left: 15px; width: 20px; text-align: center; }
+.settings-category i + i { right: 16px; font-size: 13px; }
+.cinema-mode #settingsCategory {
+    width: 100%; min-width: 0; min-height: 46px; margin: 0; padding: 8px 40px 8px 46px;
+    color: var(--gold); background: #ffbf4712; border: 1px solid #ffbf4740;
+    border-radius: 12px; appearance: none; font-weight: 650;
+}
+.cinema-mode #settingsCategory option { color: var(--text); background: var(--panel); }
+[data-pwa-layout="cover"] .cinema-mode .settings-header {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; row-gap: 14px;
+}
+[data-pwa-layout="cover"] .settings-category { grid-area: 2 / 1 / 3 / -1; }
+[data-pwa-layout="short"] .cinema-mode .settings-category { flex: 1; }
+[data-pwa-layout="short"] .cinema-mode.settings-page { --gutter: 16px; }
+[data-narrow] .cinema-mode .settings-header .donate-button { padding-inline: 10px; }
+
+/* The inner display can report an off-centre fold. Align the category
+   list and form to the actual usable segment edges. */
+[data-duo] .cinema-mode.settings-page .settings-container {
+    height: calc(100dvh - var(--nav-height) - var(--nav-bottom));
+    align-items: stretch;
+}
+[data-duo="book"] .cinema-mode.settings-page .settings-container {
+    width: 100%;
+    grid-template-columns: minmax(0, calc(var(--duo-start) - var(--settings-left))) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    column-gap: var(--duo-gap);
+}
+[data-duo="book"] .cinema-mode.settings-page .settings-tabs {
+    display: flex; flex-direction: column; position: static;
+    overflow-y: auto; overscroll-behavior: contain;
+}
+[data-duo="book"] .settings-page .settings-content {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scroll-padding-block: 14px;
+    padding-bottom: var(--keyboard-inset);
+}
+[data-duo="book"] .settings-page .settings-header {
+    display: grid; grid-template-columns: subgrid; column-gap: var(--duo-gap);
+}
+[data-duo="book"] .settings-page .header-controls { justify-content: flex-end; }
+[data-duo="book"] .settings-page .bottom-links {
+    position: absolute;
+    inset: auto;
+    top: calc(var(--nav-height) + 26px);
+    right: calc(100vw - var(--duo-start));
+    width: auto;
+    margin: 0;
+    padding: 0;
+}
+[data-duo="tabletop"] .cinema-mode.settings-page .settings-container {
+    grid-template-columns: minmax(0, 1fr); padding: 0;
+    grid-template-rows: auto minmax(0, 1fr) var(--duo-gap)
+        minmax(0, calc(100dvh - var(--duo-end) - var(--nav-bottom, 0px)));
+    gap: 0;
+}
+[data-duo="tabletop"] .settings-page .settings-header { padding-block: 12px; }
+[data-duo="tabletop"] .cinema-mode.settings-page .settings-tabs {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(158px, 1fr));
+    position: static; overflow-y: auto; align-content: safe center; padding: 6px;
+}
+[data-duo="tabletop"] .settings-page .settings-content {
+    grid-row: 4; overflow-y: auto; overscroll-behavior: contain; padding-block: 8px;
+}
+[data-duo="tabletop"] .settings-page .bottom-links {
+    position: absolute; inset: var(--nav-height) auto auto 50%; width: auto;
+    padding: 0; margin: 0; transform: translate(-50%, 20px);
+}
+[data-duo="tabletop"][data-keyboard] .settings-page .settings-container .settings-content {
+    grid-area: 1 / 1 / 3 / 2; z-index: 1; background: var(--ink);
+}
+[data-duo="tabletop"][data-keyboard] .settings-page :is(.settings-header,.settings-tabs,.bottom-links) { visibility: hidden; }
+
+/* Keep native and custom dialogs inside the same usable display area. */
+.cinema-mode.settings-page {
+    --dialog-left: calc(var(--rail-left, var(--safe-left, 0px)) + 12px);
+    --dialog-right: calc(var(--rail-right, var(--safe-right, 0px)) + 12px);
+    --dialog-top: calc(var(--safe-top, 0px) + 8px);
+    --dialog-bottom: calc(var(--safe-bottom, 0px) + 8px);
+    --dialog-height: calc(var(--visual-height, 100dvh) - var(--dialog-top) - var(--dialog-bottom));
+    --dialog-width: calc(100vw - var(--dialog-left) - var(--dialog-right));
+}
+[data-duo="book"] .cinema-mode.settings-page { --dialog-left: var(--duo-end); }
+[data-duo="tabletop"] .cinema-mode.settings-page {
+    --dialog-bottom: max(0px, var(--visual-height, 100dvh) - var(--duo-start));
+}
+.cinema-mode.settings-page :is(.trakt-confirm-dialog,.settings-modal,.custom-modal-overlay) {
+    top: var(--visual-top, 0px); height: var(--visual-height, 100dvh);
+    padding: var(--dialog-top) var(--dialog-right) var(--dialog-bottom) var(--dialog-left);
+}
+.cinema-mode.settings-page :is(.dialog-content,.custom-modal-content,.settings-modal-content) {
+    width: min(100%, 520px); max-height: 100%; overscroll-behavior: contain;
+}
+.cinema-mode.settings-page :is(#settingsSearch,dialog.apple-tv-panel) {
+    inset: calc(var(--visual-top, 0px) + var(--dialog-top)) var(--dialog-right)
+        calc(100dvh - var(--visual-height, 100dvh) - var(--visual-top, 0px) + var(--dialog-bottom)) var(--dialog-left);
+    max-height: var(--dialog-height); max-width: var(--dialog-width);
+    margin: auto;
+}
+.cinema-mode.settings-page #settingsSearch[open] { display: flex; flex-direction: column; }
+.cinema-mode.settings-page #settingMatches { min-height: 0; }
+.cinema-mode.settings-page .settings-feedback {
+    left: var(--dialog-left); right: var(--dialog-right);
+    bottom: calc(12px + max(var(--nav-bottom, var(--safe-bottom, 0px)), var(--keyboard-inset, 0px)));
+}

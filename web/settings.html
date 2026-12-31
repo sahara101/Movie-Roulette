@@ -3,26 +3,25 @@
 
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    {% include '_pwa.html' %}
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>Settings - Movie Roulette</title>
     <link href="/static/style/style.css" rel="stylesheet">
     <link href="/static/style/settings.css" rel="stylesheet">
     <link href="/static/style/auth.css" rel="stylesheet">
-    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css" rel="stylesheet">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link
-        href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700;800;900&family=Instrument+Serif:ital@0;1&family=Geist+Mono:wght@400;500;600&display=swap"
-        rel="stylesheet">
-    {% if heroui_theme %}
+    {% if not cinema_mode %}
     <link rel="stylesheet" href="/static/style/heroui-theme.css">
     <link rel="stylesheet" href="/static/style/aceternity-effects.css">
     {% endif %}
+    <link rel="stylesheet" href="/static/style/settings-cinema.css">
+    {% include '_cinema_head.html' %}
+    <link rel="stylesheet" href="/static/style/duo.css">
 </head>
-<body{% if heroui_theme %} class="heroui-theme" {% endif %}>
+<body class="settings-page{% if cinema_mode %} cinema-mode{% else %} heroui-theme{% endif %}"
+      {% if cinema_mode and settings_disabled %}data-screen-label="Settings" data-screen-detail="Disabled"{% endif %}>
+    {% include '_cinema_nav.html' %}
     {% if settings_disabled %}
-    {% if heroui_theme %}<div class="settings-disabled-heroui-wrap">{% endif %}
+    {% if not cinema_mode %}<div class="settings-disabled-heroui-wrap">{% endif %}
         {% if no_services_configured %}
         <div class="settings-disabled">
             <h1>Service Configuration Required</h1>
@@ -61,7 +60,7 @@ EMBY_USER_ID=your-user-id</pre>
             </a>
         </div>
         {% endif %}
-        {% if heroui_theme %}
+        {% if not cinema_mode %}
     </div>{% endif %}
     {% else %}
     {% with messages = get_flashed_messages(with_categories=true) %}
@@ -78,10 +77,34 @@ EMBY_USER_ID=your-user-id</pre>
     </div>
     {% endif %}
     {% endwith %}
-    <div id="settings-root"></div>
+    <div id="settings-root"{% if cinema_mode %} data-screen-label="Settings" data-screen-detail="Movie Roulette"{% endif %}>
+        <p class="settings-loading" role="status">Loading settings…</p>
+    </div>
+    <div class="settings-feedback">
+        <div id="settingsNotice" role="status" aria-atomic="true"></div>
+        <div class="settings-problem">
+            <span id="settingsError" role="alert" aria-atomic="true"></span>
+            <button type="button" aria-label="Dismiss error"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+        </div>
+    </div>
+    <dialog id="settingsSearch" aria-label="Find a setting">
+        <div class="finder-bar">
+            <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+            <input id="settingQuery" type="search" role="combobox" aria-label="Find a setting"
+                   aria-expanded="true" aria-controls="settingMatches" aria-autocomplete="list"
+                   autocomplete="off" placeholder="Find a setting" autofocus>
+            <button type="button" aria-label="Close search"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+        </div>
+        <ul id="settingMatches" role="listbox" aria-label="Matching settings"></ul>
+        <div class="finder-footer">
+            <span id="settingTotal" role="status" aria-atomic="true"></span>
+            <span aria-hidden="true"><kbd>↑</kbd> <kbd>↓</kbd> Navigate <kbd>Enter</kbd> Open</span>
+        </div>
+    </dialog>
     <script src="/static/js/settings.js"></script>
     <script src="/static/js/settings_passkeys.js"></script>
     <script src="/static/js/settings_managed_users.js"></script>
+    {% if auth_enabled %}{% include '_password.html' %}{% endif %}
     <script src="/static/js/auth.js"></script>
     {% endif %}
     <div class="bottom-links">
@@ -102,7 +125,7 @@ EMBY_USER_ID=your-user-id</pre>
             });
         });
     </script>
-    {% if heroui_theme %}
+    {% if not cinema_mode %}
     <script src="/static/js/theme-effects.js"></script>{% endif %}
     </body>
 

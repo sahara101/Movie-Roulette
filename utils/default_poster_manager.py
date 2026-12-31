@@ -62,6 +62,12 @@ class DefaultPosterManager:
             has_active_movie = os.path.exists(self.current_movie_file)
 
             self.stop_screensaver()
+            if has_active_movie:
+                # The idle preference takes effect once the current session ends.
+                # A settings save must not replace the movie and its progress.
+                self.screensaver_interval = new_interval
+                self.poster_mode = 'default'
+                return
 
             if configured_mode == 'default':
                 self.poster_mode = 'default'
@@ -70,7 +76,7 @@ class DefaultPosterManager:
                     'custom_text': custom_text
                 }, namespace='/poster')
 
-            elif configured_mode == 'screensaver' and not has_active_movie:
+            elif configured_mode == 'screensaver':
                 self.screensaver_interval = new_interval
                 self.poster_mode = 'screensaver'
 
@@ -178,7 +184,7 @@ class DefaultPosterManager:
         current_instance = self.screensaver_event
 
         def screensaver_loop():
-            while not self.screensaver_event.is_set():
+            while not current_instance.is_set():
                 try:
                     if not self.movie_service or self.poster_mode != 'screensaver':
                         current_time = time.strftime('%H:%M:%S')
@@ -188,6 +194,8 @@ class DefaultPosterManager:
                     current_time = time.strftime('%H:%M:%S')
                     logger.info(f"[{current_time}] Getting random movie for screensaver")
                     random_movie = self.movie_service.get_random_movie()
+                    if current_instance.is_set() or os.path.exists(self.current_movie_file):
+                        return
                     if random_movie:
                         current_time = time.strftime('%H:%M:%S')
                         logger.info(f"[{current_time}] Emitting movie: {random_movie.get('title')}")

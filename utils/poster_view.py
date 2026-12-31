@@ -97,6 +97,7 @@ def get_poster_data():
         'start_time': start_time.isoformat(),
         'end_time': end_time.isoformat(),
         'service': current_movie['service'],
+        'resume_position': current_movie.get('resume_position', 0),
     }
 
 def get_poster_proxy_url(poster_url, service):
@@ -241,23 +242,26 @@ def notify_now_playing_status(status, position_seconds=0, room='nw_global'):
 def get_playback_state(movie_id):
     default_poster_manager = current_app.config.get('DEFAULT_POSTER_MANAGER')
     current_movie = load_current_movie()
-    service = current_movie['service'] if current_movie else None
-    session_type = current_movie.get('session_type', 'NEW') if current_movie else 'NEW'
+    if not current_movie or str(current_movie.get('movie', {}).get('id')) != str(movie_id):
+        return None
+    service = current_movie['service']
+    session_type = current_movie.get('session_type', 'NEW')
+    username = current_movie.get('username')
 
     playback_info = None
 
     if service == 'jellyfin':
         jellyfin_service = current_app.config.get('JELLYFIN_SERVICE')
         if jellyfin_service:
-            playback_info = jellyfin_service.get_playback_info(movie_id)
+            playback_info = jellyfin_service.get_playback_info(movie_id, username)
     elif service == 'emby':
         emby_service = current_app.config.get('EMBY_SERVICE')
         if emby_service:
-            playback_info = emby_service.get_playback_info(movie_id)
+            playback_info = emby_service.get_playback_info(movie_id, username)
     elif service == 'plex':
         plex_service = current_app.config.get('PLEX_SERVICE')
         if plex_service:
-            playback_info = plex_service.get_playback_info(movie_id)
+            playback_info = plex_service.get_playback_info(movie_id, username)
 
     if playback_info:
         playback_info['session_type'] = session_type
@@ -376,7 +380,6 @@ def poster():
         poster_settings = get_poster_settings()
         features = poster_settings.get('features', {})
         custom_text = poster_settings['custom_text']
-        heroui_theme = features.get('heroui_theme', False)
 
         poster_data = get_poster_data()
         active_movie_found = False
@@ -415,12 +418,12 @@ def poster():
 
             return render_template('poster.html',
                                 movie=poster_data['movie'],
+                                resume_position=poster_data['resume_position'],
                                 start_time=poster_data['start_time'],
                                 end_time=poster_data['end_time'],
                                 service=poster_data['service'],
                                 current_poster=current_poster,
                                 custom_text=custom_text,
-                                heroui_theme=heroui_theme,
                                 features={
                                     'poster_mode': 'default',
                                     'screensaver_interval': features.get('screensaver_interval', 300),
@@ -473,12 +476,12 @@ def poster():
 
                     return render_template('poster.html',
                                         movie=poster_data['movie'],
+                                        resume_position=poster_data['resume_position'],
                                         start_time=poster_data['start_time'],
                                         end_time=poster_data['end_time'],
                                         service=poster_data['service'],
                                         current_poster=movie_poster_url,
                                         custom_text=custom_text,
-                                        heroui_theme=heroui_theme,
                                         features={
                                             'poster_mode': 'default',
                                             'screensaver_interval': features.get('screensaver_interval', 300),
@@ -524,7 +527,6 @@ def poster():
                                         current_poster=proxy_url,
                                         movie=None,
                                         custom_text=custom_text,
-                                        heroui_theme=heroui_theme,
                                         initial_directors=random_movie.get('directors', []),
                                         initial_description=random_movie.get('description') or None,
                                         initial_tagline=random_movie.get('tagline') or None,
@@ -546,7 +548,6 @@ def poster():
                                 current_poster=current_poster,
                                 movie=None,
                                 custom_text=custom_text,
-                                heroui_theme=heroui_theme,
                                 features={
                                     'poster_mode': features.get('poster_mode', 'default'),
                                     'screensaver_interval': features.get('screensaver_interval', 300),
@@ -558,7 +559,6 @@ def poster():
                             current_poster=default_poster_manager.default_poster,
                             movie=None,
                             custom_text=custom_text,
-                            heroui_theme=heroui_theme,
                             features={
                                 'poster_mode': features.get('poster_mode', 'default'),
                                 'screensaver_interval': features.get('screensaver_interval', 300),
@@ -571,7 +571,6 @@ def poster():
                             current_poster="/static/images/default_poster.png",
                             movie=None,
                             custom_text="Error loading poster",
-                            heroui_theme=False,
                             features={
                                 'poster_mode': 'default',
                                 'screensaver_interval': 300,
@@ -583,8 +582,8 @@ def poster():
 def current_poster():
     default_poster_manager = current_app.config.get('DEFAULT_POSTER_MANAGER')
     current_poster = default_poster_manager.get_current_poster()
-    logger.debug(f"Current poster route called, returning: {current_poster}")
-    return jsonify({'poster': current_poster})
+    current = load_current_movie() or {}
+    return jsonify(poster=current_poster, movie_id=current.get('movie', {}).get('id'))
 
 @poster_bp.route('/poster_settings')
 @auth_manager.require_auth 

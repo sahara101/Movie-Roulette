@@ -1,30 +1,50 @@
 {
+  "id": "/",
   "name": "Movie Roulette",
   "short_name": "Movie Roulette",
   "description": "Discover random movies from your collection",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#222222",
-  "theme_color": "#222222",
-  "orientation": "portrait",
+  "background_color": "#0e0f12",
+  "theme_color": "#0e0f12",
+  "orientation": "any",
   "icons": [
     {
-      "src": "/static/icons/icon-192x192.png",
+      "src": "/static/icons/icon-192x192.png?v=2",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/static/icons/icon-512x512.png",
+      "src": "/static/icons/icon-512x512.png?v=2",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/static/icons/icon-1024x1024.png",
+      "src": "/static/icons/icon-1024x1024.png?v=2",
       "sizes": "1024x1024",
       "type": "image/png",
       "purpose": "maskable"
+    }
+  ],
+  "scope": "/",
+  "shortcuts": [
+    {
+      "name": "Discover",
+      "url": "/discover"
+    },
+    {
+      "name": "Library",
+      "url": "/library"
+    },
+    {
+      "name": "Collections",
+      "url": "/collections"
+    },
+    {
+      "name": "Requests",
+      "url": "/requests"
     }
   ]
 }

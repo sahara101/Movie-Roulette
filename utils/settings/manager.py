@@ -2,6 +2,8 @@ import os
 import json
 import re
 from copy import deepcopy
+
+from utils.json_store import write_cache
 from .config import DEFAULT_SETTINGS, ENV_MAPPINGS, AUTH_ENV_MAPPINGS, AUTH_SETTINGS
 
 SETTINGS_FILE = '/app/data/settings.json'
@@ -32,6 +34,18 @@ class Settings:
             except Exception as e:
                 print(f"Error loading settings file {SETTINGS_FILE}: {e}. Using defaults.")
         
+        # Earlier releases used these names before Seerr combined the projects.
+        # Keep the original data for a reversible upgrade. Never override an
+        # explicit v5 selection, even if the user disabled the new service.
+        if 'seerr' not in file_values_on_disk:
+            for legacy in ('overseerr', 'jellyseerr'):
+                config = file_values_on_disk.get(legacy) or {}
+                if config.get('enabled') and config.get('url') and config.get('api_key'):
+                    current_settings['seerr'] = {key: config[key] for key in ('enabled', 'url', 'api_key')}
+                    break
+        for key, value in (file_values_on_disk.get('request_services') or {}).items():
+            if value in ('overseerr', 'jellyseerr'):
+                file_values_on_disk['request_services'][key] = 'seerr'
         self._deep_update(current_settings, file_values_on_disk)
 
         save_needed = False
@@ -45,8 +59,7 @@ class Settings:
             try:
                 print(f"Updating {SETTINGS_FILE} to ensure all default keys are present.")
                 os.makedirs(os.path.dirname(SETTINGS_FILE), exist_ok=True)
-                with open(SETTINGS_FILE, 'w') as f_write:
-                    json.dump(self._clean_settings(deepcopy(current_settings)), f_write, indent=2)
+                write_cache(SETTINGS_FILE, self._clean_settings(deepcopy(current_settings)), indent=2)
                 print(f"Settings file updated at {SETTINGS_FILE}")
             except Exception as e:
                 print(f"Error saving updated settings to {SETTINGS_FILE}: {e}")
@@ -169,6 +182,8 @@ class Settings:
                     if len(parts) >= 3:
                         if parts[2] == 'enabled' or parts[2] == 'id':
                             return bool(os.getenv('APPLE_TV_ID'))
+                        if parts[2] == 'address':
+                            return bool(os.getenv('APPLE_TV_ADDRESS'))
                 elif parts[1] == 'tvs' and len(parts) >= 4:
                     instance_name = parts[2]
                     field = parts[3]
@@ -229,6 +244,9 @@ class Settings:
                 if parts[1] == 'access_token':
                     return bool(os.getenv('SIMKL_ACCESS_TOKEN'))
             return bool(os.getenv('SIMKL_CLIENT_ID') or os.getenv('SIMKL_ACCESS_TOKEN'))
+
+        elif parts[0] == 'watchlo':
+            return bool(os.getenv('WATCHLO_API_TOKEN'))
 
         elif parts[0] == 'tracking':
             return bool(os.getenv('TRACKING_PROVIDER'))
@@ -292,9 +310,8 @@ class Settings:
                 env_path_parts = path.split('.')
                 if len(parts) >= len(env_path_parts):
                     if all(p1 == p2 for p1, p2 in zip(parts[:len(env_path_parts)], env_path_parts)):
-                        if len(parts) > len(env_path_parts):
-                            return parts[len(env_path_parts)] == key
-                        return True
+                        if len(parts) == len(env_path_parts) or parts[len(env_path_parts)] == key:
+                            return True
 
         return False
 
@@ -342,8 +359,7 @@ class Settings:
             settings_to_save = deepcopy(self.settings)
             self._clean_settings(settings_to_save)
             
-            with open(SETTINGS_FILE, 'w') as f:
-                json.dump(settings_to_save, f, indent=2)
+            write_cache(SETTINGS_FILE, settings_to_save, indent=2)
                 
             print(f"Settings successfully saved to {SETTINGS_FILE}")
             

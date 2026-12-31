@@ -10,7 +10,7 @@ from utils.settings import settings
 from utils.poster_view import (set_current_movie, notify_now_playing_stopped, notify_now_playing_status,
                                 emit_now_playing_update, get_poster_proxy_url, get_backdrop_proxy_url,
                                 get_current_timezone)
-from utils.now_playing_service import _get_plex_owner_info, _get_plex_session_account_id
+from utils.now_playing_service import is_plex_owner_session, _get_plex_session_account_id
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -75,6 +75,7 @@ class PlaybackMonitor(threading.Thread):
                 self.emby_available = False
 
         self.current_movie_id = None
+        self.current_poster_source = None
         self.running = True
         self.app = app
         self.settings = settings
@@ -347,12 +348,7 @@ class PlaybackMonitor(threading.Thread):
         service = stream_data.get('service')
         stream_user_id = stream_data.get('user_id', '')
         if service == 'plex' and self.plex_service:
-            owner_uname, owner_id = _get_plex_owner_info(self.plex_service)
-            if owner_id and stream_user_id:
-                return stream_user_id == owner_id
-            if owner_uname:
-                return stream_data.get('username', '').lower() == owner_uname.lower()
-            return False
+            return is_plex_owner_session(self.plex_service, stream_user_id, stream_data.get('username'))
         if service == 'jellyfin':
             owner_id = settings.get('jellyfin', {}).get('user_id', '')
             return bool(owner_id) and stream_user_id == owner_id
@@ -399,17 +395,17 @@ class PlaybackMonitor(threading.Thread):
                     if self.jellyfin_available and self.jellyfin_service:
                         jellyfin_sessions = self.jellyfin_service.get_active_sessions()
                         for session in jellyfin_sessions:
-                            now_playing = session.get('NowPlayingItem', {})
+                            now_playing = session.get('NowPlayingItem') or {}
                             username = session.get('UserName')
                             if now_playing.get('Type') == 'Movie' and self.is_poster_user(username, 'jellyfin'):
-                                stream_id = f"jellyfin_{now_playing.get('Id')}"
-                                is_paused = session.get('PlayState', {}).get('IsPaused', False)
+                                stream_id = ("jellyfin", username, now_playing.get('Id'))
+                                is_paused = (session.get('PlayState') or {}).get('IsPaused', False)
                                 current_streams[stream_id] = {
                                     'id': now_playing.get('Id'),
                                     'service': 'jellyfin',
                                     'username': username,
                                     'user_id': session.get('UserId', ''),
-                                    'position': session.get('PlayState', {}).get('PositionTicks', 0) / 10_000_000,
+                                    'position': ((session.get('PlayState') or {}).get('PositionTicks') or 0) / 10_000_000,
                                     'status': 'PAUSED' if is_paused else 'PLAYING',
                                     'title': now_playing.get('Name'),
                                     'first_active': self.active_streams.get(stream_id, {}).get('first_active', time.time())
@@ -418,17 +414,17 @@ class PlaybackMonitor(threading.Thread):
                     if self.emby_available and self.emby_service:
                         emby_sessions = self.emby_service.get_active_sessions()
                         for session in emby_sessions:
-                            now_playing = session.get('NowPlayingItem', {})
+                            now_playing = session.get('NowPlayingItem') or {}
                             username = session.get('UserName')
                             if now_playing.get('Type') == 'Movie' and self.is_poster_user(username, 'emby'):
-                                stream_id = f"emby_{now_playing.get('Id')}"
-                                is_paused = session.get('PlayState', {}).get('IsPaused', False)
+                                stream_id = ("emby", username, now_playing.get('Id'))
+                                is_paused = (session.get('PlayState') or {}).get('IsPaused', False)
                                 current_streams[stream_id] = {
                                     'id': now_playing.get('Id'),
                                     'service': 'emby',
                                     'username': username,
                                     'user_id': session.get('UserId', ''),
-                                    'position': session.get('PlayState', {}).get('PositionTicks', 0) / 10_000_000,
+                                    'position': ((session.get('PlayState') or {}).get('PositionTicks') or 0) / 10_000_000,
                                     'status': 'PAUSED' if is_paused else 'PLAYING',
                                     'title': now_playing.get('Name'),
                                     'first_active': self.active_streams.get(stream_id, {}).get('first_active', time.time())
@@ -439,15 +435,16 @@ class PlaybackMonitor(threading.Thread):
                         for session in plex_sessions:
                             username = session.usernames[0] if session.usernames else None
                             if session.type == 'movie' and self.is_poster_user(username, 'plex'):
-                                stream_id = f"plex_{session.ratingKey}"
-                                playback_info = self.plex_service.get_playback_info(session.ratingKey)
-                                is_paused = playback_info.get('IsPaused', False)
+                                stream_id = ("plex", username, session.ratingKey)
+                                # Read the selected viewer's position directly. A second lookup
+                                # by title ID can match another viewer watching the same film.
+                                is_paused = getattr(getattr(session, 'player', None), 'state', None) == 'paused'
                                 current_streams[stream_id] = {
                                     'id': session.ratingKey,
                                     'service': 'plex',
                                     'username': username,
                                     'user_id': _get_plex_session_account_id(session) or '',
-                                    'position': playback_info.get('position', 0),
+                                    'position': (getattr(session, 'viewOffset', 0) or 0) / 1000,
                                     'status': 'PAUSED' if is_paused else 'PLAYING',
                                     'title': session.title,
                                     'first_active': self.active_streams.get(stream_id, {}).get('first_active', time.time())
@@ -508,7 +505,7 @@ class PlaybackMonitor(threading.Thread):
                                 if stream_data['username'] == self.preferred_users.get(stream_data['service']):
                                     logger.info(f"Preferred user {stream_data['username']} takes precedence - forcing update")
                                     should_force = True
-                            elif sorted_streams and sorted_streams[0]['id'] == stream_data['id']:
+                            elif sorted_streams and sorted_streams[0] is stream_data:
                                 logger.info(f"First active stream - forcing update")
                                 should_force = True
 
@@ -569,7 +566,8 @@ class PlaybackMonitor(threading.Thread):
                                 logger.info(f"{prefix} {stream['username']} ({stream['service']}) - {stream['title']} [{new_status}]")
                                 logger.info(f"     Started: {time.strftime('%H:%M:%S', time.localtime(stream['first_active']))}")
 
-                            if movie_id != self.current_movie_id:
+                            source = (service, username, movie_id)
+                            if self.current_poster_source != source:
                                 if self.current_movie_id:
                                     logger.info(f"Switching poster display from {self.current_movie_id} to {movie_id}")
                                 else:
@@ -582,6 +580,7 @@ class PlaybackMonitor(threading.Thread):
                                             username=username,
                                             room='nw_global' if self._is_owner_stream(selected_stream) else 'nw_nobody')
                                 self.current_movie_id = movie_id
+                                self.current_poster_source = source
                                 self.current_status = new_status
                                 self.is_showing_default = False
                                 last_log_time['state'] = current_time
@@ -602,6 +601,7 @@ class PlaybackMonitor(threading.Thread):
                         if self.current_movie_id is not None:
                             logger.info("No active streams - switching to default poster")
                             self.current_movie_id = None
+                            self.current_poster_source = None
                             self.current_status = 'PLAYING'
                             self.is_showing_default = True
                             if default_poster_manager:
@@ -611,11 +611,11 @@ class PlaybackMonitor(threading.Thread):
                     now_watching_new = {}
 
                     for raw_s in jellyfin_sessions:
-                        npi = raw_s.get('NowPlayingItem', {})
+                        npi = raw_s.get('NowPlayingItem') or {}
                         nw_user = raw_s.get('UserName')
                         if npi.get('Type') == 'Movie' and nw_user:
                             nw_key = f'jellyfin_{nw_user}'
-                            is_p = raw_s.get('PlayState', {}).get('IsPaused', False)
+                            is_p = (raw_s.get('PlayState') or {}).get('IsPaused', False)
                             jellyfin_owner_id = settings.get('jellyfin', {}).get('user_id', '')
                             is_owner = bool(jellyfin_owner_id) and raw_s.get('UserId', '') == jellyfin_owner_id
                             now_watching_new[nw_key] = {
@@ -623,17 +623,17 @@ class PlaybackMonitor(threading.Thread):
                                 'username': nw_user,
                                 'movie_id': str(npi.get('Id', '')),
                                 'title': npi.get('Name', ''),
-                                'position': raw_s.get('PlayState', {}).get('PositionTicks', 0) / 10_000_000,
+                                'position': ((raw_s.get('PlayState') or {}).get('PositionTicks') or 0) / 10_000_000,
                                 'status': 'PAUSED' if is_p else 'PLAYING',
                                 'is_owner': is_owner,
                             }
 
                     for raw_s in emby_sessions:
-                        npi = raw_s.get('NowPlayingItem', {})
+                        npi = raw_s.get('NowPlayingItem') or {}
                         nw_user = raw_s.get('UserName')
                         if npi.get('Type') == 'Movie' and nw_user:
                             nw_key = f'emby_{nw_user}'
-                            is_p = raw_s.get('PlayState', {}).get('IsPaused', False)
+                            is_p = (raw_s.get('PlayState') or {}).get('IsPaused', False)
                             emby_owner_id = settings.get('emby', {}).get('user_id', '')
                             is_owner = bool(emby_owner_id) and raw_s.get('UserId', '') == emby_owner_id
                             now_watching_new[nw_key] = {
@@ -641,7 +641,7 @@ class PlaybackMonitor(threading.Thread):
                                 'username': nw_user,
                                 'movie_id': str(npi.get('Id', '')),
                                 'title': npi.get('Name', ''),
-                                'position': raw_s.get('PlayState', {}).get('PositionTicks', 0) / 10_000_000,
+                                'position': ((raw_s.get('PlayState') or {}).get('PositionTicks') or 0) / 10_000_000,
                                 'status': 'PAUSED' if is_p else 'PLAYING',
                                 'is_owner': is_owner,
                             }
@@ -652,16 +652,9 @@ class PlaybackMonitor(threading.Thread):
                             nw_key = f'plex_{nw_user}'
                             view_offset = getattr(raw_s, 'viewOffset', 0) or 0
                             player_state = getattr(getattr(raw_s, 'player', None), 'state', 'playing') or 'playing'
-                            plex_owner_uname, plex_owner_id = (
-                                _get_plex_owner_info(self.plex_service) if self.plex_service else (None, None)
+                            is_owner = is_plex_owner_session(
+                                self.plex_service, _get_plex_session_account_id(raw_s), nw_user
                             )
-                            plex_session_id = _get_plex_session_account_id(raw_s)
-                            if plex_owner_id and plex_session_id:
-                                is_owner = plex_session_id == plex_owner_id
-                            elif plex_owner_uname:
-                                is_owner = nw_user.lower() == plex_owner_uname.lower()
-                            else:
-                                is_owner = False
                             now_watching_new[nw_key] = {
                                 'service': 'plex',
                                 'username': nw_user,
@@ -697,7 +690,7 @@ class PlaybackMonitor(threading.Thread):
                                 nw_start = (datetime.now(get_current_timezone()) - timedelta(seconds=nw_position)).isoformat()
                                 nw_total = (nw_movie_data.get('duration_hours', 0) * 3600
                                             + nw_movie_data.get('duration_minutes', 0) * 60)
-                                nw_imdb_url = nw_movie_data.get('imdb_url', '')
+                                nw_imdb_url = nw_movie_data.get('imdb_url') or ''
                                 nw_imdb_id = (nw_imdb_url.split('/title/')[-1].strip('/')
                                               if '/title/' in nw_imdb_url else '')
                                 nw_full_update = {

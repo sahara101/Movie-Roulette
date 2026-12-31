@@ -135,6 +135,25 @@ def get_user_cache_stats():
                 except Exception as e:
                     logger.error(f"Error getting Emby unwatched count: {e}")
         
+        for name in ('plex', 'jellyfin', 'emby'):
+            service = current_app.config.get(name.upper() + '_SERVICE')
+            worker = current_app.config.get('GLOBAL_CACHE_MANAGER') if name == 'plex' else service
+            files = [f'/app/data/{name}_all_movies.json']
+            if name == 'plex':
+                files.append('/app/data/plex_unwatched_movies.json')
+            stamps = []
+            for path in files:
+                try:
+                    stamps.append(os.path.getmtime(path))
+                except OSError:
+                    pass
+            global_stats[name].update(
+                configured=service is not None,
+                updated_at=max(stamps, default=None),
+                refreshing=any(getattr(worker, attr, False)
+                               for attr in ('is_updating', '_initializing', '_building_all_cache')),
+            )
+
         global_display_name = get_display_username_from_internal('global', all_managed_users_details)
         global_stats_entry = {
              'internal_username': 'global',
@@ -227,41 +246,26 @@ def refresh_global_cache_route():
         if not service_to_refresh:
             return jsonify({"success": False, "message": "Service name not provided"}), 400
 
-        plex_service = current_app.config.get('PLEX_SERVICE')
-        jellyfin_service = current_app.config.get('JELLYFIN_SERVICE')
-        emby_service = current_app.config.get('EMBY_SERVICE')
-        global_cache_manager = current_app.config.get('GLOBAL_CACHE_MANAGER')
+        builders = {
+            'plex': ('GLOBAL_CACHE_MANAGER', 'force_refresh', 'Plex'),
+            'jellyfin': ('JELLYFIN_SERVICE', 'cache_all_jellyfin_movies', 'Jellyfin'),
+            'emby': ('EMBY_SERVICE', 'cache_all_emby_movies', 'Emby'),
+        }
+        if not isinstance(service_to_refresh, str) or service_to_refresh not in builders:
+            return jsonify(success=False, message="Unknown media server."), 400
+        key, method, name = builders[service_to_refresh]
+        service = current_app.config.get(key)
+        refresh = getattr(service, method, None)
+        if not callable(refresh) or (service_to_refresh == 'plex' and not service.plex_service):
+            return jsonify(success=False, message=f"{name} is unavailable."), 503
+        if any(getattr(service, attr, False) for attr in ('is_updating', '_initializing', '_building_all_cache')):
+            return jsonify(success=False, message=f"{name} is already updating."), 409
+        Thread(target=refresh, daemon=True).start()
+        return jsonify(success=True, message=f"{name} cache refresh started.")
 
-        if service_to_refresh == 'plex':
-            if global_cache_manager and global_cache_manager.plex_service:
-                logger.info(f"Triggering force_refresh on GLOBAL_CACHE_MANAGER for Plex.")
-                Thread(target=global_cache_manager.force_refresh).start()
-                return jsonify({"success": True, "message": "Global Plex cache refresh started."})
-            else:
-                logger.error("Global Cache Manager or its Plex service not found for Plex refresh.")
-                return jsonify({"success": False, "message": "Global Plex cache setup issue."}), 500
-        elif service_to_refresh == 'jellyfin':
-            if jellyfin_service and hasattr(jellyfin_service, 'initialize_cache'):
-                logger.info(f"Triggering initialize_cache on JELLYFIN_SERVICE.")
-                Thread(target=jellyfin_service.initialize_cache).start()
-                return jsonify({"success": True, "message": "Global Jellyfin cache refresh started."})
-            else:
-                logger.error("Jellyfin service not available or no initialize_cache method.")
-                return jsonify({"success": False, "message": "Jellyfin service refresh unavailable."}), 500
-        elif service_to_refresh == 'emby':
-            if emby_service and hasattr(emby_service, 'initialize_cache'):
-                logger.info(f"Triggering initialize_cache on EMBY_SERVICE.")
-                Thread(target=emby_service.initialize_cache).start()
-                return jsonify({"success": True, "message": "Global Emby cache refresh started."})
-            else:
-                logger.error("Emby service not available or no initialize_cache method.")
-                return jsonify({"success": False, "message": "Emby service refresh unavailable."}), 500
-        else:
-            return jsonify({"success": False, "message": f"Invalid service specified for global refresh: {service_to_refresh}"}), 400
-
-    except Exception as e:
-        logger.error(f"Error in refresh_global_cache route: {e}", exc_info=True)
-        return jsonify({"error": str(e)}), 500
+    except Exception:
+        logger.exception("Could not start global cache refresh")
+        return jsonify(success=False, message="Could not start cache refresh."), 500
 
 
 @user_cache_bp.route('/api/user_cache/clear/<username>', methods=['POST'])

@@ -7,6 +7,7 @@ const posterImage = document.getElementById('poster-image');
 const rotatingInfoItemElement = document.getElementById('rotatingInfoItem');
 const customTextContainer = document.getElementById('custom-text-container');
 const customText = document.getElementById('custom-text');
+const posterLogo = document.getElementById('poster-logo');
 const cinemaOverlayTop = document.getElementById('cinemaOverlayTop');
 const cinemaOverlayBottom = document.getElementById('cinemaOverlayBottom');
 const directorText = document.getElementById('directorText');
@@ -14,21 +15,14 @@ const posterBackdrop = document.getElementById('posterBackdrop');
 const taglineText = document.getElementById('taglineText');
 const cinemaCast = document.getElementById('cinemaCast');
 const cinemaTechInfo = document.getElementById('cinemaTechInfo');
-const isScreensaverMode = window.settings?.features?.poster_mode === 'screensaver';
-const isPWA = (() => {
-    const isStandalone = window.matchMedia('(display-mode: standalone)').matches;
-    const isIOSPWA = window.navigator.standalone;
-    const isAndroidPWA = document.referrer.includes('android-app://');
-    return isStandalone || isIOSPWA || isAndroidPWA;
-})();
-
-const initialStartTime = startTimeFromServer || null;
-let startTime = initialStartTime;
+let startTime = startTimeFromServer;
 let currentStatus = 'UNKNOWN';
 let playbackInterval;
+let playbackRequest;
+let posterTransition;
 let configuredTimezone;
-let sessionType = 'NEW';
 let infoRotationInterval;
+let infoTransition;
 let currentInfoIndex = 0;
 const infoItems = [];
 let currentPlaybackPositionSeconds = 0;
@@ -42,190 +36,123 @@ if (posterBackdrop) {
     }
 }
 
-const socket = io('/poster', {
-    transports: ['websocket'],
-    upgrade: false,
-    reconnection: true,
-    reconnectionAttempts: 5,
-    reconnectionDelay: 1000
-});
+const socket = window.io?.('/poster');
+let reconnecting = false;
+let checkingPoster = false;
 
-socket.on('connect', function() {
-    console.log('Connected to WebSocket');
-    fetchTimezoneConfig();
-    
-    if (movieId) {
-        posterContainer.classList.remove('screensaver');
-        window.settings.features.poster_mode = 'default';
-        document.querySelectorAll('.movie-info').forEach(el => {
-            if (el) el.style.display = 'flex';
-        });
-        
-        if (startTime) {
-            updateTimes(startTime, 0, currentStatus);
+// Reconcile a missed movie change after standby or when WebSockets are unavailable.
+// The poster endpoint has its own authorized users, separate from the personal card.
+async function checkCurrentPoster() {
+    if (checkingPoster || document.hidden) return;
+    checkingPoster = true;
+    const before = movieId;
+    try {
+        const response = await fetch('/current_poster', {cache: 'no-store'});
+        if (!response.ok || response.redirected) return;
+        const data = await response.json();
+        if (before === movieId && 'movie_id' in data && String(data.movie_id) !== String(movieId)) {
+            location.reload();
         }
-        
+    } catch {
+        // Keep showing the last confirmed poster while the connection recovers.
+    } finally {
+        checkingPoster = false;
+    }
+}
+
+socket?.on('connect', () => {
+    if (reconnecting) {
+        checkCurrentPoster();
+        fetchTimezoneConfig();
         fetchPlaybackState();
     }
+    reconnecting = false;
 });
+socket?.on('disconnect', reason => {
+    reconnecting = true;
+    if (reason === 'io server disconnect') socket.connect();
+});
+setInterval(() => { if (!socket?.connected) checkCurrentPoster(); }, 10000);
 
-socket.on('movie_changed', function(data) {
-    console.log('Movie changed:', data);
+function cancelPosterTransition() {
+    clearTimeout(posterTransition);
+    posterImage.onload = null;
+    posterImage.onerror = null;
+    posterImage.style.opacity = '1';
+}
+
+function showPlayback(position) {
+    cancelPosterTransition();
     isDefaultPoster = false;
-    
-    posterContainer.classList.remove('screensaver', 'default-poster');
-    
-    if (customTextContainer) {
-        customTextContainer.style.display = 'none';
-    }
-
-    document.querySelectorAll('.movie-info').forEach(el => {
-        if (el) el.style.display = 'flex';
-    });
-
-    movieId = data.movie.id;
-    movieDuration = data.duration_hours * 3600 + data.duration_minutes * 60;
-    startTime = data.start_time;
-    sessionType = data.session_type || 'NEW';
-    resumePosition = data.resume_position || 0;
-    currentPlaybackPositionSeconds = resumePosition || 0;
-    
-    posterImage.src = data.movie.poster;
-    movieContentRating = data.movie.contentRating || null;
-    movieVideoFormat = data.movie.videoFormat || null;
-    movieAudioFormat = data.movie.audioFormat || null;
-    movieDirectors = data.movie.directors || [];
-    movieDescription = data.movie.description || null;
-    movieTagline = data.movie.tagline || null;
-
-    posterContainer.classList.remove('cinema-info');
-
+    posterContainer.classList.remove('screensaver', 'default-poster', 'cinema-info');
+    customTextContainer.style.display = 'none';
+    updateProgress(position);
     setupInfoRotation();
-    if (playbackStatusElement) playbackStatusElement.textContent = 'NOW PLAYING';
-
-    updateTimes(startTime, resumePosition, 'PLAYING');
-    updatePlaybackStatus('playing');
-
+    updatePlaybackStatus('PLAYING');
+    updateTimes(startTime, currentPlaybackPositionSeconds, currentStatus);
     clearInterval(playbackInterval);
+    playbackRequest?.abort();
+    playbackRequest = null;
+    fetchPlaybackState();
     playbackInterval = setInterval(fetchPlaybackState, 2000);
+}
+
+socket?.on('movie_changed', data => {
+    const movie = data.movie;
+    if (!movie?.id) return;
+    movieId = movie.id;
+    movieDuration = (data.duration_hours || movie.duration_hours || 0) * 3600 +
+        (data.duration_minutes || movie.duration_minutes || 0) * 60;
+    startTime = data.start_time;
+    movieContentRating = movie.contentRating || null;
+    movieVideoFormat = movie.videoFormat || null;
+    movieAudioFormat = movie.audioFormat || null;
+    movieDirectors = movie.directors || [];
+    movieDescription = movie.description || null;
+    movieTagline = movie.tagline || null;
+    movieActors = movie.actors || [];
+    showPlayback(data.resume_position || 0);
+    document.title = movie.title ? 'Now Playing - ' + movie.title : 'Now Playing';
+    posterImage.alt = (movie.title || 'Movie') + ' Poster';
+    posterImage.src = movie.poster || '/static/images/no_poster.jpg';
 });
 
-socket.on('set_default_poster', function(data) {
-    console.log('Setting default poster:', data);
-
+socket?.on('set_default_poster', data => {
+    clearMovieInfo();
     posterContainer.classList.remove('screensaver');
     posterContainer.classList.add('default-poster');
-    window.settings.features.poster_mode = 'default';
-
-    posterImage.src = data.poster;
     isDefaultPoster = true;
-
-    document.querySelectorAll('.movie-info').forEach(el => {
-        if (el) el.style.display = 'none';
-    });
-
-    if (startTimeElement) startTimeElement.textContent = '';
-    if (endTimeElement) endTimeElement.textContent = '';
-    if (playbackStatusElement) playbackStatusElement.textContent = '';
-    
-    if (rotatingInfoItemElement) rotatingInfoItemElement.innerHTML = '';
-    clearInterval(infoRotationInterval);
-    infoItems.length = 0;
-
-    movieId = null;
-    movieDuration = 0;
-    startTime = null;
-    currentStatus = 'UNKNOWN';
-    currentPlaybackPositionSeconds = 0;
-    movieDirectors = [];
-    movieDescription = null;
-    movieTagline = null;
-    movieActors = [];
-    screensaverContentRating = null;
-    screensaverVideoFormat = null;
-    screensaverAudioFormat = null;
-    clearInterval(playbackInterval);
-    posterContainer.classList.remove('cinema-info');
-    cinemaOverlayBottom.classList.remove('has-cast');
-
-    if (customTextContainer && data.custom_text !== undefined) {
-        customTextContainer.style.display = 'flex';
-        customText.innerHTML = data.custom_text;
-        requestAnimationFrame(() => {
-            requestAnimationFrame(() => {
-                adjustCustomText();
-            });
-        });
-    }
+    posterImage.alt = 'Default Poster';
+    posterImage.src = data.poster || defaultPosterUrl;
+    customTextContainer.style.display = 'flex';
+    if (data.custom_text != null) customText.innerHTML = data.custom_text;
+    scheduleMarquee();
 });
 
-socket.on('settings_updated', function(data) {
-    console.log('Settings updated:', data);
-
-    if (data.features && data.features.poster_cinema_overlay !== undefined) {
+socket?.on('settings_updated', data => {
+    if (data.features?.poster_cinema_overlay !== undefined) {
         window.settings.features.poster_cinema_overlay = data.features.poster_cinema_overlay;
-        updateCinemaOverlays();
     }
-
-    if (data.timezone !== configuredTimezone) {
-        console.log('Timezone changed from', configuredTimezone, 'to', data.timezone);
-        configuredTimezone = data.timezone;
-
-        if (!isDefaultPoster && !isScreensaverMode && movieId) {
-            fetchPlaybackState();
-        } else {
-            if (data.custom_text !== undefined && customText) {
-                customText.innerHTML = data.custom_text;
-                adjustCustomText();
-            }
-        }
-    }
-
-    if (data.poster_mode === 'default') {
-        posterContainer.classList.remove('screensaver');
-        posterContainer.classList.add('default-poster');
-        window.settings.features.poster_mode = 'default';
-        
-        if (customTextContainer) {
-            customTextContainer.style.display = 'flex';
-            if (data.custom_text !== undefined && customText) {
-                customText.innerHTML = data.custom_text;
-                adjustCustomText();
-            }
-        }
-
-        if (posterImage) {
-            posterImage.style.maxHeight = '100vh';
-        }
-    } else if (data.poster_mode === 'screensaver') {
-        posterContainer.classList.remove('default-poster');
-        posterContainer.classList.add('screensaver');
-        window.settings.features.poster_mode = 'screensaver';
-        if (customTextContainer) {
-            customTextContainer.style.display = 'none';
-        }
-        if (posterImage) {
-            posterImage.style.maxHeight = '100vh';
-        }
-        updateCinemaOverlays();
-    }
-});
-
-socket.on('update_screensaver', function(data) {
-    if (!data || !data.poster) {
-        console.error('Invalid screensaver data received');
+    if (data.poster_mode) window.settings.features.poster_mode = data.poster_mode;
+    if (data.timezone) configuredTimezone = data.timezone;
+    if (data.custom_text != null) customText.innerHTML = data.custom_text;
+    if (movieId) {
+        // These are idle poster preferences. Keep active playback and its position.
+        updateTimes(startTime, currentPlaybackPositionSeconds, currentStatus);
         return;
     }
+    updateCinemaOverlays();
+    if (isDefaultPoster) adjustCustomText();
+});
 
-    window.settings.features.poster_mode = 'screensaver';
+socket?.on('update_screensaver', data => {
+    if (!data?.poster) return;
+    const currentSrc = posterImage.src;
+    clearMovieInfo();
     posterContainer.classList.remove('default-poster');
     posterContainer.classList.add('screensaver');
-
-    if (customTextContainer) {
-        customTextContainer.style.display = 'none';
-    }
-
-    const currentSrc = posterImage.src;
+    isDefaultPoster = false;
+    customTextContainer.style.display = 'none';
 
     movieDirectors = data.directors || [];
     movieDescription = data.description || null;
@@ -235,99 +162,30 @@ socket.on('update_screensaver', function(data) {
     screensaverVideoFormat = data.videoFormat || null;
     screensaverAudioFormat = data.audioFormat || null;
 
-    function handleImageLoad() {
-        console.log('New poster loaded successfully');
-        posterImage.style.opacity = '1';
-
-        document.querySelectorAll('.movie-info').forEach(el => {
-            if (el) el.style.display = 'none';
-        });
-
-        movieId = null;
-        movieDuration = 0;
-        startTime = null;
-        clearInterval(playbackInterval);
-
-        updateCinemaOverlays();
-    }
-
-    function handleImageError() {
-        console.error('Failed to load new poster, reverting to previous');
-        posterImage.src = currentSrc;
-        posterImage.style.opacity = '1';
-    }
-
+    // Cancel both the fade and the pending image callbacks if a movie starts.
     posterImage.style.opacity = '0';
-
-    posterImage.onload = function() {
-        handleImageLoad();
-        posterImage.onload = null;
-        posterImage.onerror = null;
-    };
-
-    posterImage.onerror = function() {
-        handleImageError();
-        posterImage.onload = null;
-        posterImage.onerror = null;
-    };
-
-    setTimeout(() => {
+    posterTransition = setTimeout(() => {
+        posterImage.onload = () => {
+            cancelPosterTransition();
+            updateCinemaOverlays();
+        };
+        posterImage.onerror = () => {
+            cancelPosterTransition();
+            posterImage.src = currentSrc;
+        };
+        posterImage.alt = 'Movie screensaver';
         posterImage.src = data.poster;
     }, 500);
 });
 
-socket.on('connect_error', (error) => {
-    console.error('Socket connection error:', error);
-});
-
-socket.on('error', (error) => {
-    console.error('Socket error:', error);
-});
-
-socket.on('disconnect', (reason) => {
-    console.log('Socket disconnected:', reason);
-    if (reason === 'io server disconnect') {
-        socket.connect();
-    }
-});
-
-socket.on('reconnecting', (attemptNumber) => {
-    console.log('Attempting to reconnect...', attemptNumber);
-});
-
 function fetchTimezoneConfig() {
-    fetch('/poster_settings')
+    fetch('/poster_settings', {cache: 'no-store'})
         .then(response => response.json())
         .then(data => {
             configuredTimezone = data.timezone;
-            console.log('Configured timezone:', configuredTimezone);
-            if (startTime && !isDefaultPoster) {
-                updateTimes(startTime, 0, currentStatus);
-            }
+            if (movieId) updateTimes(startTime, currentPlaybackPositionSeconds, currentStatus);
         })
-        .catch(error => console.error('Error fetching timezone config:', error));
-}
-
-function updatePosterDisplay() {
-    if (isScreensaverMode && !movieId) {
-        posterContainer.classList.add('screensaver');
-        posterContainer.classList.remove('default-poster');
-        if (customTextContainer) customTextContainer.style.display = 'none';
-    } else if (isDefaultPoster) {
-        posterContainer.classList.add('default-poster');
-        posterContainer.classList.remove('screensaver');
-        if (customTextContainer && window.settings?.features?.poster_mode === 'default') {
-            customTextContainer.style.display = 'flex';
-            requestAnimationFrame(() => {
-                requestAnimationFrame(() => {
-                    adjustCustomText();
-                });
-            });
-        }
-    } else {
-        posterContainer.classList.remove('default-poster', 'screensaver');
-        if (customTextContainer) customTextContainer.style.display = 'none';
-    }
+        .catch(() => { /* Keep the browser clock if the server is unreachable. */ });
 }
 
 function getDisplayTagline() {
@@ -391,149 +249,93 @@ function updateCinemaOverlays() {
     }
 }
 
+// The marquee belongs on the screen inside the default artwork. The
+// letterbox, safe area and fold can all move the image within the viewport.
 function adjustCustomText() {
-    if (isScreensaverMode || !customTextContainer || !customText) return;
-    
-    let fontSize = 100;
-    customText.style.fontSize = fontSize + 'px';
+    if (!isDefaultPoster || !posterContainer.classList.contains('default-poster')) return;
+    const frame = posterImage.getBoundingClientRect();
+    if (!frame.width || !frame.height || !posterImage.naturalWidth) return;
+    const scale = Math.min(frame.width / posterImage.naturalWidth, frame.height / posterImage.naturalHeight);
+    const width = posterImage.naturalWidth * scale;
+    const height = posterImage.naturalHeight * scale;
+    Object.assign(customTextContainer.style, {
+        left: ((frame.width - width) / 2 + width * .3062) + 'px',
+        top: ((frame.height - height) / 2 + height * .24475) + 'px',
+        width: width * .3896 + 'px',
+        height: height * .1704 + 'px',
+    });
 
-    while ((customText.scrollWidth > customTextContainer.clientWidth || 
-            customText.scrollHeight > customTextContainer.clientHeight) && 
-            fontSize > 10) {
-        fontSize -= 1;
-        customText.style.fontSize = fontSize + 'px';
+    const textHeight = customTextContainer.clientHeight - posterLogo.offsetHeight;
+    let low = 1;
+    let high = 100;
+    while (low < high) {
+        const size = Math.ceil((low + high) / 2);
+        customText.style.fontSize = size + 'px';
+        if (customText.scrollWidth <= customTextContainer.clientWidth &&
+            customText.scrollHeight <= textHeight) low = size;
+        else high = size - 1;
     }
-}
-
-function updatePoster(movieData) {
-    document.title = `Now Playing - ${movieData.movie.title}`;
-    movieId = movieData.movie.id;
-    movieDuration = movieData.duration_hours * 3600 + movieData.duration_minutes * 60;
-    posterImage.src = movieData.movie.poster;
-
-    movieContentRating = movieData.movie.contentRating || null;
-    movieVideoFormat = movieData.movie.videoFormat || null;
-    movieAudioFormat = movieData.movie.audioFormat || null;
-    movieDirectors = movieData.movie.directors || [];
-    movieDescription = movieData.movie.description || null;
-    movieTagline = movieData.movie.tagline || null;
-
-    posterContainer.classList.remove('cinema-info');
-
-    if (!isScreensaverMode) {
-        startTime = movieData.start_time;
-        sessionType = movieData.session_type || 'NEW';
-        resumePosition = movieData.resume_position || 0;
-        currentPlaybackPositionSeconds = resumePosition || 0;
-
-        setupInfoRotation();
-
-        console.log('Setting initial start time:', startTime);
-        console.log('Session type:', sessionType);
-        console.log('Resume position:', resumePosition);
-
-        updateTimes(startTime, resumePosition, 'PLAYING');
-        updatePlaybackStatus('playing');
-        clearInterval(playbackInterval);
-        playbackInterval = setInterval(fetchPlaybackState, 2000);
-    }
+    customText.style.fontSize = low + 'px';
 }
 
 function clearMovieInfo() {
+    cancelPosterTransition();
+    clearInterval(playbackInterval);
+    playbackRequest?.abort();
+    playbackRequest = null;
     document.title = 'Now Playing';
     movieId = null;
     movieDuration = 0;
-    currentPlaybackPositionSeconds = 0;
+    startTime = null;
+    currentStatus = 'UNKNOWN';
     movieDirectors = [];
     movieDescription = null;
     movieTagline = null;
     movieActors = [];
-    screensaverContentRating = null;
-    screensaverVideoFormat = null;
-    screensaverAudioFormat = null;
-    if (rotatingInfoItemElement) rotatingInfoItemElement.innerHTML = '';
+    movieContentRating = movieVideoFormat = movieAudioFormat = null;
+    screensaverContentRating = screensaverVideoFormat = screensaverAudioFormat = null;
     clearInterval(infoRotationInterval);
+    clearTimeout(infoTransition);
     infoItems.length = 0;
+    rotatingInfoItemElement.replaceChildren();
     startTimeElement.textContent = '--:--';
     endTimeElement.textContent = '--:--';
-    progressBar.style.width = '0%';
-    clearInterval(playbackInterval);
-    startTime = null;
+    updateProgress(0);
     posterContainer.classList.remove('cinema-info');
+    cinemaOverlayBottom.classList.remove('has-cast');
 }
 
 function updateProgress(position) {
-    if (movieDuration > 0) {
-        let progress;
-        if (sessionType === 'STOP') {
-            const elapsedInCurrentSession = position - resumePosition;
-            const remainingDuration = movieDuration - resumePosition;
-            progress = ((resumePosition + elapsedInCurrentSession) / movieDuration) * 100;
-        } else {
-            progress = (position / movieDuration) * 100;
-        }
-        progressBar.style.width = `${Math.min(progress, 100)}%`;
-    } else {
-        progressBar.style.width = '0%';
-    }
+    // All three servers report absolute seconds, including resumed sessions.
+    currentPlaybackPositionSeconds = Math.max(0, Number(position) || 0);
+    const percent = movieDuration > 0 ? Math.min(100, currentPlaybackPositionSeconds / movieDuration * 100) : 0;
+    progressBar.style.width = percent + '%';
+    progressBar.setAttribute('aria-valuenow', String(Math.round(percent)));
+    // The readout changes less often than the playback position.
+    const label = movieDuration > 0 ? Math.round(percent) + '% played' : 'Poster';
+    const detail = movieDuration > 0
+        ? formatRemainingTime(movieDuration - currentPlaybackPositionSeconds) + ' left'
+        : movieId ? 'Now playing' : 'Standby';
+    if (progressBar.dataset.screenLabel !== label) progressBar.dataset.screenLabel = label;
+    if (progressBar.dataset.screenDetail !== detail) progressBar.dataset.screenDetail = detail;
 }
 
 function formatDateToTime(isoString) {
-    if (!configuredTimezone || !isoString) return '--:--';
-
+    if (!isoString) return '--:--';
     try {
-        const date = new Date(isoString);
-        console.log('Formatting date:', isoString, 'in timezone:', configuredTimezone);
-
-        return date.toLocaleTimeString('en-US', {
-            hour: 'numeric',
-            minute: '2-digit',
-            hour12: true,
-            timeZone: configuredTimezone
+        return new Date(isoString).toLocaleTimeString('en-US', {
+            hour: 'numeric', minute: '2-digit', hour12: true, timeZone: configuredTimezone
         }).replace(/\s*(AM|PM)/, ' $1');
-    } catch (e) {
-        console.error('Error formatting time:', e);
+    } catch {
         return '--:--';
     }
 }
 
 function updateTimes(start, position, status) {
-    if (!start || !startTimeElement || !endTimeElement) {
-        console.log('Missing required data for updateTimes', { start, status });
-        return;
-    }
-
-    if (status === 'STOPPED') {
-        startTimeElement.textContent = '--:--';
-        endTimeElement.textContent = '--:--';
-        return;
-    }
-
-    startTimeElement.textContent = formatDateToTime(startTime);
-
-    try {
-        if (movieDuration) {
-            const currentTime = new Date();
-            
-            const remainingDuration = movieDuration - position;
-            
-            const endDate = new Date(currentTime.getTime() + (remainingDuration * 1000));
-            
-            endTimeElement.textContent = formatDateToTime(endDate.toISOString());
-            
-            console.log('Time calculation:', {
-                position: position,
-                movieDuration: movieDuration,
-                remainingDuration: remainingDuration,
-                calculatedEndTime: endDate
-            });
-        } else {
-            endTimeElement.textContent = '--:--';
-        }
-    } catch (e) {
-        console.error('Error calculating end time:', e);
-        endTimeElement.textContent = '--:--';
-    }
+    const stopped = status === 'STOPPED';
+    startTimeElement.textContent = stopped ? '--:--' : formatDateToTime(start);
+    const remaining = Math.max(0, movieDuration - position);
+    endTimeElement.textContent = stopped || !movieDuration ? '--:--' : formatDateToTime(Date.now() + remaining * 1000);
 }
 
 function updatePlaybackStatus(status) {
@@ -575,124 +377,77 @@ function updatePlaybackStatus(status) {
     }
 }
 
-function fetchPlaybackState() {
-    if (!movieId) {
-        return;
-    }
-    fetch(`/playback_state/${movieId}`)
-        .then(response => response.json())
-        .then(data => {
-            if (data.error) {
-                console.error('Playback state error:', data.error);
-                return;
-            }
-
-            if (data.status) {
-                if (data.session_type) {
-                    sessionType = data.session_type;
-                }
-
-                updatePlaybackStatus(data.status);
-
-                if (typeof data.position !== 'undefined') {
-                    currentPlaybackPositionSeconds = data.position;
-                    updateProgress(data.position);
-                    updateTimes(startTime, data.position, data.status);
-                    if (rotatingInfoItemElement && infoItems[currentInfoIndex] && infoItems[currentInfoIndex].label === 'Time Left') {
-                        const item = infoItems[currentInfoIndex];
-                        const value = typeof item.valueGetter === 'function' ? item.valueGetter() : item.value;
-                        rotatingInfoItemElement.innerHTML = `<span class="info-label">${item.label}</span><span class="info-value">${value}</span>`;
-                    }
-                }
-            }
-        })
-        .catch(error => {
-            console.error('Error:', error);
-            checkCurrentPoster();
+async function fetchPlaybackState() {
+    if (!movieId || playbackRequest || document.hidden) return;
+    const request = new AbortController();
+    playbackRequest = request;
+    const timeout = setTimeout(() => request.abort(), 9000);
+    try {
+        const response = await fetch('/playback_state/' + encodeURIComponent(movieId), {
+            cache: 'no-store', signal: request.signal
         });
+        if (response.status === 404) {
+            checkCurrentPoster();
+            return;
+        }
+        if (!response.ok || response.redirected) return;
+        const data = await response.json();
+        if (request.signal.aborted || data.error || !data.status) return;
+
+        updatePlaybackStatus(data.status);
+        if (!startTime && data.start_time) startTime = data.start_time;
+        if (Number(data.duration) > 0) movieDuration = Number(data.duration);
+        if (data.position != null) {
+            updateProgress(data.position);
+            updateTimes(startTime, currentPlaybackPositionSeconds, currentStatus);
+            if (infoItems[currentInfoIndex]?.label === 'Time Left') renderInfoItem();
+        }
+    } catch {
+        // The next poll will retry. Do not clear the bar on an interrupted request.
+    } finally {
+        clearTimeout(timeout);
+        if (playbackRequest === request) playbackRequest = null;
+    }
 }
 
-function handleResize() {
-    const checkCount = isPWA ? 3 : 1;
-
-    function doResize(iteration = 0) {
-        const vh = window.innerHeight;
-        document.documentElement.style.setProperty('--viewport-height', `${vh}px`);
-        document.documentElement.style.setProperty('--safe-height', `${vh}px`);
-
-        document.body.style.height = '100%';
-        document.body.style.height = '';
-
-        if (customTextContainer && customText) {
-            adjustCustomText();
-        }
-
-        if (isPWA && iteration < checkCount) {
-            setTimeout(() => doResize(iteration + 1), 100);
-        }
-    }
-
-    doResize();
+let marqueeFrame;
+function scheduleMarquee() {
+    if (!isDefaultPoster || marqueeFrame) return;
+    marqueeFrame = requestAnimationFrame(() => {
+        marqueeFrame = null;
+        adjustCustomText();
+    });
 }
 
 function initialize() {
     fetchTimezoneConfig();
-
-    if (isPWA) {
-        handleResize();
-        setTimeout(handleResize, 100);
-        setTimeout(handleResize, 500);
-        setTimeout(handleResize, 1000);
-    }
-
-    if (movieId && !isDefaultPoster && !isScreensaverMode) {
-        setupInfoRotation();
-    }
-
-    if (isScreensaverMode && !movieId) {
-        posterContainer.classList.add('screensaver');
-        posterContainer.classList.remove('default-poster');
-        if (rotatingInfoItemElement) rotatingInfoItemElement.innerHTML = '';
-        clearInterval(infoRotationInterval);
-        if (customTextContainer) customTextContainer.style.display = 'none';
+    if (movieId) {
+        showPlayback(initialPosition);
+    } else if (window.settings.features.poster_mode === 'screensaver') {
+        isDefaultPoster = false;
         updateCinemaOverlays();
-    } else if (isDefaultPoster) {
-        posterContainer.classList.add('default-poster');
-        posterContainer.classList.remove('screensaver');
-        if (rotatingInfoItemElement) rotatingInfoItemElement.innerHTML = '';
-        clearInterval(infoRotationInterval);
-        if (customTextContainer && window.settings?.features?.poster_mode === 'default') {
-            customTextContainer.style.display = 'flex';
-            if (isPWA) {
-                const checkResize = () => {
-                    handleResize();
-                    adjustCustomText();
-                };
-                setTimeout(checkResize, 0);
-                setTimeout(checkResize, 100);
-                setTimeout(checkResize, 300);
-            } else {
-                setTimeout(() => {
-                    requestAnimationFrame(() => {
-                        requestAnimationFrame(() => {
-                            adjustCustomText();
-                        });
-                    });
-                }, 100);
-            }
-        }
+    } else {
+        scheduleMarquee();
     }
+}
 
-    if (!isDefaultPoster && movieId) {
-        fetchPlaybackState();
-        playbackInterval = setInterval(fetchPlaybackState, 2000);
-    }
+function renderInfoItem() {
+    const item = infoItems[currentInfoIndex];
+    if (!item) return;
+    const label = document.createElement('span');
+    label.className = 'info-label';
+    label.textContent = item.label;
+    const value = document.createElement('span');
+    value.className = 'info-value';
+    value.textContent = item.valueGetter ? item.valueGetter() : item.value;
+    rotatingInfoItemElement.replaceChildren(label, value);
 }
 
 function setupInfoRotation() {
     if (!rotatingInfoItemElement) return;
 
     clearInterval(infoRotationInterval);
+    clearTimeout(infoTransition);
     infoItems.length = 0;
 
     if (movieContentRating) {
@@ -717,36 +472,17 @@ function setupInfoRotation() {
     }
 
     currentInfoIndex = 0;
-    var isFirstDisplay = true;
-
-    function displayNextInfo() {
-        if (infoItems.length === 0) {
-            rotatingInfoItemElement.innerHTML = '';
-            return;
-        }
-
-        function renderItem() {
-            var item = infoItems[currentInfoIndex];
-            var value = typeof item.valueGetter === 'function' ? item.valueGetter() : item.value;
-            rotatingInfoItemElement.innerHTML = '<span class="info-label">' + item.label + '</span><span class="info-value">' + value + '</span>';
-            currentInfoIndex = (currentInfoIndex + 1) % infoItems.length;
-        }
-
-        if (isFirstDisplay) {
-            renderItem();
-            isFirstDisplay = false;
-        } else {
+    rotatingInfoItemElement.style.opacity = '1';
+    renderInfoItem();
+    if (infoItems.length > 1) {
+        infoRotationInterval = setInterval(() => {
             rotatingInfoItemElement.style.opacity = '0';
-            setTimeout(function() {
-                renderItem();
+            infoTransition = setTimeout(() => {
+                currentInfoIndex = (currentInfoIndex + 1) % infoItems.length;
+                renderInfoItem();
                 rotatingInfoItemElement.style.opacity = '1';
             }, 500);
-        }
-    }
-
-    displayNextInfo();
-    if (infoItems.length > 1) {
-        infoRotationInterval = setInterval(displayNextInfo, 10000);
+        }, 10000);
     }
 }
 
@@ -774,23 +510,20 @@ function formatRemainingTime(totalSeconds) {
     return parts.join(' ');
 }
 
-if (isPWA) {
-    window.addEventListener('load', () => {
-        handleResize();
-        [100, 500, 1000].forEach(delay =>
-            setTimeout(handleResize, delay)
-        );
-    });
+// Observe the artwork itself. Its size can change on fold or a safe-area
+// update without a separate orientationchange event.
+if (typeof ResizeObserver !== 'undefined') {
+    const observer = new ResizeObserver(scheduleMarquee);
+    observer.observe(posterImage);
+    observer.observe(posterContainer);
 }
-
+posterImage.addEventListener('load', scheduleMarquee);
+document.fonts.ready.then(scheduleMarquee);
 window.addEventListener('DOMContentLoaded', initialize);
-window.addEventListener('orientationchange', () => {
-    handleResize();
-    setTimeout(handleResize, 300);
+window.addEventListener('resize', scheduleMarquee);
+document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return;
+    scheduleMarquee();
+    checkCurrentPoster();
+    fetchPlaybackState();
 });
-window.addEventListener('resize', () => {
-    handleResize();
-    adjustCustomText();
-});
-document.addEventListener('visibilitychange', handleResize);
-window.matchMedia('(display-mode: standalone)').addEventListener('change', handleResize);

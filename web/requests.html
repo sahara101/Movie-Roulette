@@ -1,0 +1,42 @@
+{% extends "_cinema.html" %}
+{% set page = 'requests' %}
+{% block title %}Requests · Movie Roulette{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/style/requests.css">{% endblock %}
+{% block main %}
+<section class="request-page wrap" aria-labelledby="requestsTitle">
+    <div class="request-heading">
+        <h1 id="requestsTitle">What’s <em>missing?</em></h1>
+        <p id="requestProvider" role="status" data-screen-label="Requests" data-screen-detail="Checking service…">Checking your request service…</p>
+        <form id="requestForm" role="search">
+            <label class="input-shell">
+                <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+                <input type="search" id="requestQuery" placeholder="Search for a movie" aria-label="Search TMDb for a movie" maxlength="160" autocomplete="off" required>
+            </label>
+            <button type="submit" class="action primary">Search</button>
+        </form>
+        <div class="request-links">
+            {% if can_configure and not settings_disabled %}
+            <a class="text-btn" href="/settings#requests"><i class="fa-solid fa-sliders"></i> <span id="requestSettings">Request settings</span></a>
+            {% endif %}
+            {% if cinema_mode %}<a class="text-btn" href="/collections#requested"><i class="fa-solid fa-ticket"></i> Requested in Collections</a>{% endif %}
+        </div>
+    </div>
+    <section id="recentRequests" aria-labelledby="recentTitle" hidden>
+        <div class="request-rule"></div>
+        <h2 id="recentTitle">Recently requested</h2>
+        <p class="muted">Sent through Movie Roulette for this library. Open a movie to check its status.</p>
+        <div class="poster-grid" id="recentGrid"></div>
+    </section>
+    <div id="requestResults">
+        <div class="request-rule"></div>
+        <div class="shelf-header">
+            <h2 id="requestCount" aria-live="polite">Find a movie</h2>
+            <button id="clearQuery" class="text-btn" type="button" hidden>Clear results</button>
+        </div>
+        <p id="requestHint" class="muted">Search TMDb to check what’s in your library and see movie details.</p>
+        <div class="poster-grid" id="requestGrid"></div>
+        <button id="requestMore" type="button" class="action compact" hidden>Show more movies</button>
+    </div>
+</section>
+{% endblock %}
+{% block scripts %}<script type="module" src="/static/js/cinema/requests.js"></script>{% endblock %}

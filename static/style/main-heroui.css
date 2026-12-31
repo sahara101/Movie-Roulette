@@ -176,8 +176,7 @@ body.heroui-main .user-menu-trigger {
 }
 
 body.heroui-main .nav-link:hover,
-body.heroui-main .nav-link.active,
-body.heroui-main .nav-link.nav-open {
+body.heroui-main .nav-link.active {
   color: #fafafa !important;
   background: rgba(255, 255, 255, 0.08) !important;
 }
@@ -217,9 +216,8 @@ body.heroui-main .account-dropdown {
   left: auto !important;
 }
 
-body.heroui-main .media-dropdown.open,
-body.heroui-main .user-dropdown.open,
-body.heroui-main .account-dropdown.open {
+body.heroui-main .media-menu.active .media-dropdown,
+body.heroui-main .user-menu.active .user-dropdown {
   display: block !important;
   animation: heroui-dropdown-in 0.14s ease forwards;
 }
@@ -798,13 +796,6 @@ body.heroui-main #search_results .movie-poster {
 
 body.heroui-main #search_results .movie-card:hover .movie-poster {
   transform: scale(1.04) !important;
-}
-
-body.heroui-main #search_results .movie-poster.no-poster {
-  object-fit: contain !important;
-  padding: 20px !important;
-  box-sizing: border-box !important;
-  opacity: 0.3 !important;
 }
 
 body.heroui-main #search_results .search-card-caption {
@@ -3145,24 +3136,6 @@ body.heroui-main .error-message button:hover {
   transform: translateY(-1px) !important;
 }
 
-/* ── Landscape rotation message ─────────────────────────────────────────── */
-@media screen and (orientation: landscape) and (max-height: 600px) {
-  body.heroui-main::before {
-    content: "Please rotate your device to portrait mode";
-    position: fixed;
-    inset: 0;
-    background: #09090b;
-    z-index: 9999;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: #EAEAEC;
-    font-size: 1.2em;
-    padding: 20px;
-    text-align: center;
-    pointer-events: auto;
-  }
-}
 
 /* ── Toast notifications (HeroUI override) ──────────────────────────────── */
 body.heroui-main .toast {
@@ -3184,32 +3157,80 @@ body.heroui-main .toast.error {
   border-left-color: #f87171 !important;
 }
 
-/* ── Watch mode pill toggle (HeroUI override) ───────────────────────────── */
-body.heroui-main .watch-mode-pills {
-  display: flex;
-  gap: 6px;
+/* ── Watch Together ─────────────────────────────────────────────────────── */
+body.heroui-main .together {
+  margin: 0 0 18px;
+  padding: 0;
+  border: 0;
+  min-width: 0;
 }
 
-body.heroui-main .watch-mode-pill {
-  padding: 5px 16px;
-  border: 1px solid rgba(255, 255, 255, 0.1) !important;
-  border-radius: 8px !important;
-  background: rgba(255, 255, 255, 0.04) !important;
-  color: #8a8a9a !important;
-  cursor: pointer;
-  font-size: 0.8em !important;
-  font-family: inherit !important;
-  letter-spacing: 0.03em !important;
-  transition: all 0.15s !important;
+body.heroui-main .together legend {
+  padding: 0;
+  margin-bottom: 9px;
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: rgba(250, 250, 250, 0.35);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
 }
 
-body.heroui-main .watch-mode-pill.active {
-  background: rgba(255, 255, 255, 0.12) !important;
-  border-color: rgba(255, 255, 255, 0.22) !important;
-  color: #e0e0f0 !important;
+body.heroui-main .together :is(.together-person, .together-source) {
+  font-size: 0.83rem;
 }
 
-body.heroui-main .watch-mode-pill:hover:not(.active) {
-  background: rgba(255, 255, 255, 0.08) !important;
-  color: #b8b8cc !important;
+body.heroui-main #applyFilter:disabled {
+  opacity: 0.45;
+  cursor: default !important;
+}
+
+body.heroui-main #withPeople {
+  color: #E5A00D;
+  font-weight: 600;
+}
+
+/* Modern cover and inner-screen layout. */
+@media (max-width: 1024px), (max-height: 600px) and (hover: none) {
+  body.heroui-main:not(.in-iframe, .homepage-mode) #section #movieContent {
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  body.heroui-main:not(.in-iframe, .homepage-mode) #section .filter-container {
+    padding: 2px 6px !important;
+    box-sizing: border-box;
+  }
+
+  body.heroui-main:not(.in-iframe, .homepage-mode) #section .filter-container :is(.grid-view-button, .filter-button, .search-button) {
+    width: 44px !important;
+    height: 44px !important;
+  }
+
+  body.heroui-main:not(.in-iframe, .homepage-mode) #filterDropdown {
+    padding: max(16px, var(--safe-top, 0px)) var(--original-right) var(--original-bottom) var(--original-left) !important;
+    max-height: calc(100dvh - var(--original-start)) !important;
+    overscroll-behavior: contain;
+  }
+}
+
+@media (min-width: 560px) and (max-width: 1024px),
+       (min-width: 560px) and (max-height: 600px) and (hover: none) {
+  body.heroui-main:not(.in-iframe, .homepage-mode) #section .poster-col {
+    display: contents;
+  }
+
+  body.heroui-main:not(.in-iframe, .homepage-mode) #section .movie-hero-card {
+    padding: 0;
+    border: 0;
+    box-shadow: none;
+    background: transparent;
+  }
+
+  body.heroui-main:not(.in-iframe, .homepage-mode) #section .card-controls {
+    position: absolute !important;
+    top: 0 !important;
+    right: 0 !important;
+    padding: 0 !important;
+    width: auto !important;
+  }
 }

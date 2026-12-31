@@ -10,6 +10,7 @@ import uuid
 from threading import Thread, Lock
 from datetime import datetime, timedelta
 from .settings import settings
+from .json_store import write_cache
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -35,7 +36,7 @@ def client_auth_header(device='Web Browser', device_id=None):
 
 
 class JellyfinService:
-    def __init__(self, url=None, api_key=None, user_id=None, update_interval=600):
+    def __init__(self, url=None, api_key=None, user_id=None, update_interval=600, *, start_updater=True):
         jellyfin_settings = settings.get('jellyfin', {}) 
         self.server_url = url or jellyfin_settings.get('url') or os.getenv('JELLYFIN_URL')
         self.admin_api_key = api_key or jellyfin_settings.get('api_key') or os.getenv('JELLYFIN_API_KEY')
@@ -51,12 +52,17 @@ class JellyfinService:
         self.is_updating = False
         self._cache_lock = threading.Lock()
         self.running = False
-        self._start_cache_updater()
+        self._updater_stop = threading.Event()
+        self._publish_lock = threading.Lock()
 
         self._grid_cache = {}      
         self._grid_cache_ttl = 300
 
         self.playback_start_times = {}
+        # Temporary clients serve a single viewer. Only the configured instance
+        # should refresh the shared movie index.
+        if start_updater:
+            self._start_cache_updater()
 
     def _get_request_details(self, user_id=None, api_key=None):
         """Determines the user_id, api_key, and headers for a request."""
@@ -74,13 +80,17 @@ class JellyfinService:
 
     def _start_cache_updater(self):
         """Start the cache updater thread"""
+        if self.running or self._updater_stop.is_set():
+            return
         self.running = True
         Thread(target=self._update_loop, daemon=True).start()
         logger.info("Jellyfin cache updater thread started")
 
     def stop_cache_updater(self):
-        """Stop the cache updater thread"""
-        self.running = False
+        """Retire the client without waiting for a slow network response."""
+        with self._publish_lock:
+            self.running = False
+            self._updater_stop.set()
 
     def _update_loop(self):
         """Background thread that periodically updates the cache"""
@@ -94,10 +104,10 @@ class JellyfinService:
                             self.cache_all_jellyfin_movies() 
                             self.last_cache_update = current_time
                             logger.info("Jellyfin cache update completed")
-                time.sleep(60)  
+                self._updater_stop.wait(60)
             except Exception as e:
                 logger.error(f"Error in Jellyfin cache update loop: {e}")
-                time.sleep(5)  
+                self._updater_stop.wait(5)
 
     def cache_all_jellyfin_movies(self):
         """Cache all movies for Jellyfin badge checking"""
@@ -114,7 +124,7 @@ class JellyfinService:
                 'Recursive': 'true',
                 'Fields': 'ProviderIds'
             }
-            response = requests.get(movies_url, headers=cache_headers, params=params)
+            response = requests.get(movies_url, headers=cache_headers, params=params, timeout=(3.05, 45))
             response.raise_for_status()
             movies = response.json().get('Items', [])
 
@@ -127,10 +137,10 @@ class JellyfinService:
                     "year": movie.get('ProductionYear', '')
                 })
 
-            temp_path = f"{self.cache_path}.tmp"
-            with open(temp_path, 'w') as f:
-                json.dump(all_movies, f)
-            os.replace(temp_path, self.cache_path)
+            with self._publish_lock:
+                if self._updater_stop.is_set():
+                    return
+                write_cache(self.cache_path, all_movies)
 
             logger.info(f"Cached {len(all_movies)} total Jellyfin movies")
 
@@ -430,6 +440,7 @@ class JellyfinService:
 
         return {
             "id": movie.get('Id', ''),
+            "watched": bool((movie.get("UserData") or {}).get("Played", False)),
             "title": movie.get('Name', ''),
             "year": movie.get('ProductionYear', ''),
             "duration_hours": hours,
@@ -541,21 +552,24 @@ class JellyfinService:
             "ratings": available_ratings
         }
 
-    def get_playback_info(self, item_id):
+    def get_playback_info(self, item_id, username=None):
         try:
             _, _, headers = self._get_request_details()
             sessions_url = f"{self.server_url}/Sessions"
-            response = requests.get(sessions_url, headers=headers)
+            response = requests.get(sessions_url, headers=headers, timeout=(3.05, 8))
             response.raise_for_status()
             sessions = response.json()
             for session in sessions:
-                if session.get('NowPlayingItem', {}).get('Id') == item_id:
-                    playstate = session.get('PlayState', {})
-                    position_ticks = playstate.get('PositionTicks', 0)
+                if username and session.get('UserName') != username:
+                    continue
+                item = session.get('NowPlayingItem') or {}
+                if item.get('Id') == item_id:
+                    playstate = session.get('PlayState') or {}
+                    position_ticks = playstate.get('PositionTicks') or 0
                     is_paused = playstate.get('IsPaused', False)
 
                     position_seconds = position_ticks / 10_000_000
-                    total_duration = session['NowPlayingItem']['RunTimeTicks'] / 10_000_000
+                    total_duration = (item.get('RunTimeTicks') or 0) / 10_000_000
 
                     if item_id not in self.playback_start_times:
                         self.playback_start_times[item_id] = datetime.now()
@@ -563,12 +577,10 @@ class JellyfinService:
                     start_time = self.playback_start_times[item_id]
                     end_time = start_time + timedelta(seconds=total_duration)
 
-                    is_stopped = session.get('PlayState', {}).get('PlayMethod') is None or session.get('NowPlayingItem') is None
-
                     return {
-                        'is_playing': not is_paused and not is_stopped,
+                        'is_playing': not is_paused,
                         'IsPaused': is_paused,
-                        'IsStopped': is_stopped,
+                        'IsStopped': False,
                         'position': position_seconds,
                         'start_time': start_time.isoformat(),
                         'end_time': end_time.isoformat(),

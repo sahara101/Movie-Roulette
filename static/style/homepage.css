@@ -1,0 +1,105 @@
+/* Keep the Modern glass card at iframe sizes, including narrow dashboards. */
+body.homepage-mode {
+    margin: 0;
+    font-family: system-ui, sans-serif;
+}
+body.heroui-main.homepage-mode .hidden,
+body.heroui-main.homepage-mode #movieContent .movie_details p:empty { display: none !important; }
+body.heroui-main.homepage-mode #section {
+    justify-content: center !important;
+    padding: 0 !important;
+}
+body.heroui-main.homepage-mode #movieContent:not(.hidden) {
+    padding: clamp(8px, 2.4vw, 24px) !important;
+}
+body.heroui-main.homepage-mode #messageContainer:not(.hidden) {
+    color: #e4e4e7;
+    padding: 20px;
+    text-align: center;
+}
+body.heroui-main.homepage-mode #img_background {
+    opacity: .58;
+    z-index: 0;
+    inset: 0 !important;
+}
+body.heroui-main.homepage-mode .movie-hero-card {
+    display: grid;
+    grid-template-columns: clamp(104px, min(24vw, 46vh), 220px) minmax(0, 1fr);
+    box-sizing: border-box;
+    align-items: center;
+    gap: clamp(14px, 3vw, 32px) !important;
+    padding: clamp(14px, 3vw, 32px) !important;
+    background: linear-gradient(125deg, #ffffff10, #ffffff05) !important;
+    border: 1px solid #ffffff20 !important;
+    border-radius: clamp(16px, 3vw, 28px) !important;
+    -webkit-backdrop-filter: blur(28px) !important;
+    backdrop-filter: blur(28px) !important;
+    box-shadow: inset 0 1px #ffffff0d, 0 12px 40px #0004 !important;
+}
+body.heroui-main.homepage-mode .movie-hero-card .poster-col {
+    width: 100% !important;
+    order: 0 !important;
+}
+body.heroui-main.homepage-mode .poster-col .movie_poster {
+    aspect-ratio: 2 / 3 !important;
+    width: 100% !important;
+    max-height: none !important;
+    border-radius: 12px !important;
+    box-shadow: 0 8px 24px #0006 !important;
+}
+body.heroui-main.homepage-mode #poster_img {
+    height: 100% !important;
+    max-height: none !important;
+    object-fit: cover !important;
+}
+body.heroui-main.homepage-mode .info-col.movie_details {
+    padding: 0 !important;
+    gap: 6px !important;
+}
+body.heroui-main.homepage-mode .movie_details :is(h1, p) {
+    margin: 0 !important;
+    overflow-wrap: anywhere;
+}
+body.heroui-main.homepage-mode .movie_details #title {
+    text-align: left !important;
+    text-wrap: balance;
+    font: 500 clamp(1.55rem, 4.5vw, 2.7rem)/1.08 Georgia, serif !important;
+    padding: 0 !important;
+    min-height: 0 !important;
+    margin-bottom: 0 !important;
+}
+body.heroui-main.homepage-mode .movie_details :is(#title, #year_duration, #genres, #directors, #writers, #actors, #description) {
+    display: block !important;
+    white-space: normal !important;
+    overflow: visible !important;
+    -webkit-line-clamp: unset !important;
+    color: #c3c2c7 !important;
+    line-height: 1.4;
+}
+body.heroui-main.homepage-mode .movie_details #year_duration {
+    color: #efc786 !important;
+    margin-block: 3px !important;
+}
+body.heroui-main.homepage-mode .movie_details #description {
+    color: #e1e0e4 !important;
+    min-height: 0 !important;
+    margin-top: 6px !important;
+}
+@media (max-width: 520px) {
+    body.heroui-main.homepage-mode .movie-hero-card {
+        grid-template-columns: 26% minmax(0, 1fr);
+        grid-template-rows: 1fr auto 1fr;
+        row-gap: 6px !important;
+    }
+    body.heroui-main.homepage-mode .movie-hero-card .poster-col { grid-area: 1 / 1 / 4 / 2; }
+    body.heroui-main.homepage-mode .info-col.movie_details { display: contents !important; }
+    body.heroui-main.homepage-mode .movie_details #title { grid-area: 1 / 2; align-self: end; }
+    body.heroui-main.homepage-mode .movie_details #year_duration { grid-area: 2 / 2; }
+    body.heroui-main.homepage-mode .movie_details #genres { grid-area: 3 / 2; align-self: start; }
+    body.heroui-main.homepage-mode .movie_details :is(#directors, #writers, #actors, #description) {
+        grid-column: 1 / -1;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    body.heroui-main.homepage-mode .aurora-el { animation: none !important; }
+}

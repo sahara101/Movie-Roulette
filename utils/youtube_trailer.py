@@ -7,7 +7,7 @@ def search_youtube_trailer(movie_title, movie_year):
     search_url = f'https://www.youtube.com/results?search_query={formatted_title}'
 
     try:
-        response = requests.get(search_url)
+        response = requests.get(search_url, timeout=(3, 6))
         response.raise_for_status()
         
         if 'watch?v=' in response.text:
@@ -19,6 +19,6 @@ def search_youtube_trailer(movie_title, movie_year):
         else:
             return "Trailer not found on YouTube."
 
-    except requests.RequestException as e:
-        return f"Error fetching YouTube trailer: {e}"
+    except requests.RequestException:
+        return "YouTube is unavailable. Try again later."
 

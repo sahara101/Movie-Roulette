@@ -35,7 +35,7 @@ def settings_disabled_response():
     """Return appropriate response when settings are disabled"""
     if request.headers.get('Accept') == 'application/json':
         return jsonify({'error': 'Settings page is disabled'}), 403
-    return render_template('settings_disabled.html')
+    return jsonify(error='Settings are disabled.'), 403
 
 def check_settings_enabled():
     """Check if settings are enabled and return appropriate response if not"""
@@ -73,16 +73,19 @@ def settings_page():
          bool(settings.get('jellyfin', {}).get('user_id')))
     )
 
-    no_services = not (plex_configured or jellyfin_configured)
-
-    heroui_theme = settings.get('features', {}).get('heroui_theme', False)
+    emby = settings.get('emby', {})
+    emby_configured = (
+        all(os.getenv(key) for key in ('EMBY_URL', 'EMBY_API_KEY', 'EMBY_USER_ID')) or
+        (emby.get('enabled') and all(emby.get(key) for key in ('url', 'api_key', 'user_id')))
+    )
+    no_services = not (plex_configured or jellyfin_configured or emby_configured)
 
     return render_template(
         'settings.html',
         settings_disabled=settings_disabled,
         no_services_configured=no_services,
-        version=VERSION,
-        heroui_theme=heroui_theme
+        auth_enabled=auth_manager.auth_enabled,
+        version=VERSION
     )
 
 from flask import session 
@@ -93,7 +96,10 @@ SENSITIVE_SETTINGS_FIELDS = {
     'emby': ['api_key', 'user_id'],
     'trakt': ['access_token', 'refresh_token', 'client_id', 'client_secret'],
     'simkl': ['access_token'],
+    'watchlo': ['api_token'],
     'seerr': ['api_key'],
+    'overseerr': ['api_key'],
+    'jellyseerr': ['api_key'],
     'ombi': ['api_key'],
     'tmdb': ['api_key'],
 }
@@ -146,7 +152,7 @@ def get_settings():
 
                     if not settings.is_field_env_controlled('tracking.provider'):
                         provider = user_data.get('tracking_provider')
-                        if provider not in ('none', 'trakt', 'simkl'):
+                        if provider not in ('none', 'trakt', 'simkl', 'watchlo'):
                             provider = 'trakt' if user_data.get('trakt_enabled') else 'none'
                         all_settings.setdefault('tracking', {})['provider'] = provider
 
@@ -275,7 +281,7 @@ def update_settings(category):
                     needs_reinit = True
                     logger.info("Client settings changed, will reinitialize services")
 
-                if category in ['seerr', 'ombi', 'tmdb', 'trakt', 'simkl', 'tracking', 'request_services']:
+                if category in ['seerr', 'ombi', 'tmdb', 'trakt', 'simkl', 'watchlo', 'tracking', 'request_services']:
                     needs_reinit = True
                     logger.info("Integration settings changed, will reinitialize services")
 

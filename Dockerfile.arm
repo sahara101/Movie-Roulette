@@ -29,13 +29,18 @@ RUN apt-get update && \
       portaudio19-dev libasound2-dev \
       g++ libffi-dev && \
     rm -rf /var/lib/apt/lists/*
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
-COPY . .
+COPY requirements.txt ./
 COPY --from=builder /wheels /wheels
 RUN pip install --no-cache-dir --upgrade pip setuptools wheel
 RUN pip install --no-cache-dir /wheels/*.whl && \
     pip install --no-cache-dir -r requirements.txt && \
     rm -rf /wheels
+RUN pip check
+COPY . .
 EXPOSE 4000
 VOLUME /app/data
+HEALTHCHECK --interval=30s --timeout=5s --start-period=45s --retries=3 \
+    CMD ["python", "-c", "import http.client, sys; c = http.client.HTTPConnection('127.0.0.1', 4000, timeout=3); c.request('GET', '/healthz'); sys.exit(c.getresponse().status != 200)"]
 CMD ["gunicorn", "-k", "eventlet", "-w", "1", "-b", "0.0.0.0:4000", "movie_selector:app"]

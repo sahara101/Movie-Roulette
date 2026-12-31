@@ -1,7 +1,7 @@
 import logging
 import time
 
-from flask import Blueprint, jsonify, make_response, request, session
+from flask import Blueprint, jsonify, make_response, redirect, request, session
 
 from utils.auth.manager import auth_manager
 from utils.simkl_service import (
@@ -22,6 +22,14 @@ from utils.tracking_service import (
     is_tracking_enabled,
     set_tracking_provider,
     sync_watched_status,
+)
+from utils.watchlo_service import (
+    WATCHLO_URL,
+    check_watchlo_token,
+    clear_watchlo_token,
+    get_watchlo_movie_url,
+    is_watchlo_env_controlled,
+    save_watchlo_token,
 )
 
 
@@ -49,7 +57,7 @@ def update_tracking_provider():
     data = request.get_json(silent=True) or {}
     provider = str(data.get('provider', '')).strip().lower()
     if provider not in VALID_TRACKING_PROVIDERS:
-        return jsonify({'error': 'Provider must be none, trakt, or simkl'}), 400
+        return jsonify({'error': 'Provider must be none, trakt, simkl, or watchlo'}), 400
 
     if provider == 'simkl' and not get_simkl_client_id():
         return jsonify({'error': 'Configure a Simkl Client ID before selecting Simkl'}), 400
@@ -181,3 +189,44 @@ def simkl_disconnect():
     if not success:
         return jsonify({'error': message}), 400
     return jsonify({'status': 'success'})
+
+
+@tracking_bp.route('/watchlo/connect', methods=['POST'])
+@auth_manager.require_auth
+def watchlo_connect():
+    if is_watchlo_env_controlled():
+        return jsonify({'error': 'Watchlo access is controlled by WATCHLO_API_TOKEN'}), 400
+    data = request.get_json(silent=True) or {}
+    api_token = str(data.get('token') or '').strip()
+    # Watchlo tokens are plain ASCII; anything else would break the request header.
+    if not api_token.startswith('wlo_') or not api_token.isascii() or not api_token.isprintable():
+        return jsonify({'error': 'Paste a Watchlo API token. It starts with wlo_.'}), 400
+
+    error = check_watchlo_token(api_token)
+    if error:
+        return jsonify({'error': error}), 400
+
+    user_id = get_current_user_id()
+    success, message = save_watchlo_token(api_token, user_id)
+    if not success:
+        return jsonify({'error': message}), 500
+    try:
+        sync_watched_status(user_id, force=True)
+    except Exception as exc:
+        logger.warning('Initial Watchlo sync failed for %s: %s', user_id, exc)
+    return jsonify({'status': 'success', 'provider': 'watchlo'})
+
+
+@tracking_bp.route('/watchlo/disconnect', methods=['POST'])
+@auth_manager.require_auth
+def watchlo_disconnect():
+    success, message = clear_watchlo_token(get_current_user_id())
+    if not success:
+        return jsonify({'error': message}), 400
+    return jsonify({'status': 'success'})
+
+
+@tracking_bp.route('/watchlo/movie/<int:tmdb_id>')
+@auth_manager.require_auth
+def watchlo_movie(tmdb_id):
+    return redirect(get_watchlo_movie_url(tmdb_id, get_current_user_id()) or WATCHLO_URL)

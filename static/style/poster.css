@@ -6,8 +6,6 @@
     --info-height-top-portrait: 60px;
     --info-height-bottom-portrait: 40px;
     --total-info-height-portrait: calc(var(--info-height-top-portrait) + var(--info-height-bottom-portrait));
-    --viewport-height: 100vh;
-    --safe-height: 100vh;
     --cinema-overlay-padding: clamp(15px, 3vh, 50px);
     --director-font-size: clamp(0.9rem, 2vh, 2.5rem);
     --description-font-size: clamp(0.8rem, 1.6vh, 1.8rem);
@@ -18,6 +16,7 @@ html {
     margin: 0;
     padding: 0;
     height: 100vh;
+    height: 100dvh;
     background-color: #000;
     color: #FFD700;
     font-family: 'Geist', sans-serif;
@@ -29,10 +28,12 @@ html {
 
 .poster-container {
     position: relative;
+    box-sizing: border-box;
     width: 100%;
     height: 100vh;
     height: 100dvh;
-    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    padding: var(--safe-top, env(safe-area-inset-top, 0px)) var(--safe-right, env(safe-area-inset-right, 0px))
+             var(--safe-bottom, env(safe-area-inset-bottom, 0px)) var(--safe-left, env(safe-area-inset-left, 0px));
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -98,21 +99,30 @@ html {
 }
 
 .progress-container {
+    flex: none;
     width: 100%;
-    background-color: rgba(255, 255, 255, 0.1);
-    height: 5px;
+    background-color: rgba(255, 255, 255, 0.18);
+    height: clamp(5px, .75vh, 12px);
+    min-height: 5px;
+    overflow: hidden;
     z-index: 2;
 }
 
 .progress-bar {
+    flex: none;
     width: 0%;
     height: 100%;
     background-color: #E5A00D;
-    transition: width 1.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+    transition: width .45s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .progress-bar { transition: none; }
 }
 
 /* Poster image */
 .poster-image {
+    min-height: 0;
     width: auto;
     height: calc(100vh - var(--total-info-height));
     object-fit: contain;
@@ -170,9 +180,22 @@ html {
     text-align: center;
     overflow: hidden;
     z-index: 3;
+    flex-direction: column-reverse;
+    background: radial-gradient(closest-side, rgba(255, 42, 109, 0.24), transparent);
+}
+
+.poster-logo {
+    flex: none;
+    height: 100%;
+    aspect-ratio: 1;
+}
+
+.custom-text:not(:empty) + .poster-logo {
+    height: 66%;
 }
 
 .custom-text {
+    max-width: 100%;
     color: white;
     line-height: 1.2;
     white-space: pre-wrap;
@@ -341,10 +364,17 @@ html {
 }
 
 /* Default Poster Mode */
+.poster-container.default-poster {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-areas: "art";
+}
+
 .default-poster .poster-image {
-    max-height: 100vh;
-    width: auto;
-    height: 100vh;
+    grid-area: art;
+    width: 100%;
+    height: 100%;
 }
 
 .default-poster .movie-info {
@@ -352,6 +382,7 @@ html {
 }
 
 .default-poster .custom-text-container {
+    grid-area: art;
     display: flex;
 }
 
@@ -488,7 +519,7 @@ html {
         width: 100%;
         height: calc(100vw * 1.5);
         max-height: none;
-        flex: 0 0 auto;
+        flex: 0 1 auto;
     }
 
     .poster-container:not(.screensaver):not(.default-poster):not(.cinema-info) .info-bar,
@@ -549,51 +580,124 @@ html {
     }
 }
 
-@media screen and (max-width: 768px) {
-    .poster-container {
-        min-height: var(--safe-height);
-        height: var(--safe-height);
-        min-height: -webkit-fill-available;
-        height: -webkit-fill-available;
-        display: flex;
-        flex-direction: column;
+/* Fit the artwork into the space left by controls and changing insets.
+   A grid keeps the bar and timestamps visible as the device rotates. */
+@media (max-width: 1024px), (horizontal-viewport-segments: 2), (vertical-viewport-segments: 2) {
+    html, body { width: 100%; }
+    #posterContainer {
+        display: grid;
+        overflow: hidden;
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: auto auto minmax(0, 1fr) auto;
+        grid-template-areas: "clock" "progress" "art" "details";
     }
 
-    .poster-image {
-        flex: 1;
-        width: auto;
-        height: auto;
-        max-height: calc(100vh - var(--total-info-height));
-        object-fit: contain;
+    #posterContainer .poster-image {
+        grid-area: art;
+        width: 100%;
+        height: 100%;
+        min-width: 0;
+        max-height: none;
+        background-color: transparent;
+    }
+    #posterContainer .info-bar, #cinemaOverlayTop { grid-area: clock; }
+    #posterContainer .progress-container { grid-area: progress; }
+    #bottomInfoContainer, #cinemaOverlayBottom { grid-area: details; }
+    .poster-backdrop { opacity: .7; }
+
+    .info-bar, .bottom-info { padding: clamp(8px, 1.5dvh, 15px) clamp(10px, 3vw, 22px); }
+    .time-info { white-space: nowrap; }
+    .time-label, .info-label {
+        font-size: .75rem;
+        line-height: 1.45;
+        opacity: .8;
+    }
+    .time, .info-value {
+        font-size: clamp(.9rem, 3vw, 1.2rem);
+        font-variant-numeric: tabular-nums;
+        font-weight: 600;
+    }
+    .playback-status { font-size: clamp(1rem, 4vw, 1.5rem); margin: 0 6px; }
+    .info-item-rotating, .director-text, .tech-text { min-width: 0; overflow-wrap: anywhere; }
+    .cinema-overlay { padding: clamp(10px, 2dvh, 24px) 16px; }
+    .cinema-overlay-bottom { gap: 8px; }
+    #cinemaOverlayBottom > :empty { display: none; }
+    .director-role { font-size: .6rem; }
+    .tagline-text { line-height: 1.35; }
+    .cast-text, .tech-text {
+        font-size: clamp(.65rem, 1.4vw, .85rem);
+        letter-spacing: .12em;
+        color: #ffffffae;
     }
 
-    /* PWA specific adjustments */
-    @media all and (display-mode: standalone) {
-        .poster-container {
-            height: 100vh !important;
-            height: 100dvh !important;
-            padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
-            min-height: -webkit-fill-available;
-        }
-
-        .default-poster .poster-image,
-        .screensaver:not(.cinema-info) .poster-image {
-            height: 100vh !important;
-            height: 100dvh !important;
-            max-height: 100dvh !important;
-            width: auto;
-            object-fit: contain;
-        }
-
-        .movie-info {
-            position: relative;
-            z-index: 2;
+    /* Use separate panels for the art and its information where room allows. */
+    @media (orientation: landscape) {
+        #posterContainer:where(.cinema-info, :not(.default-poster):not(.screensaver)) {
+            grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr);
+            grid-template-rows: 1fr auto auto auto 1fr;
+            grid-template-areas: "art ." "art clock" "art progress" "art details" "art .";
         }
     }
 
-    @media screen and (orientation: portrait) {
-        .poster-container:not(.default-poster):not(.screensaver):not(.cinema-info) .poster-image {
-            max-height: calc(100vh - var(--total-info-height-portrait));
+    /* The seam coordinates include a buffer on each side of the fold. */
+    html[data-duo="book"] #posterContainer {
+        grid-template-columns: calc(var(--duo-start) - var(--safe-left, 0px)) calc(var(--duo-end) - var(--duo-start)) minmax(0, 1fr);
+        grid-template-rows: 1fr auto auto auto 1fr;
+        grid-template-areas: "art . ." "art . clock" "art . progress" "art . details" "art . .";
+    }
+    html[data-duo="tabletop"] #posterContainer {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: calc(var(--duo-start) - var(--safe-top, 0px)) calc(var(--duo-end) - var(--duo-start)) 1fr auto auto auto 1fr;
+        grid-template-areas: "art" "." "." "clock" "progress" "details" ".";
+    }
+    @media (orientation: landscape), (horizontal-viewport-segments: 2), (vertical-viewport-segments: 2) {
+        #posterContainer:not(.screensaver):not(.default-poster) .info-bar {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            row-gap: clamp(10px, 4dvh, 28px);
+            padding-block: 0 12px;
         }
+        .playback-status {
+            grid-area: 1 / 1 / 2 / -1;
+            font-size: clamp(1.3rem, 3.4vw, 2.1rem);
+            letter-spacing: .025em;
+        }
+        #posterContainer .info-bar, #bottomInfoContainer {
+            width: min(94%, 520px);
+            justify-self: center;
+            background: none;
+            border: 0;
+            backdrop-filter: none;
+            -webkit-backdrop-filter: none;
+        }
+        #posterContainer .progress-container {
+            width: min(88%, 480px);
+            justify-self: center;
+            border-radius: 12px;
+        }
+        #posterContainer .bottom-info { padding-top: clamp(12px, 4dvh, 26px); }
+        .director-text { font-size: clamp(1.25rem, 3.1vw, 2rem); }
+        .tagline-text { font-size: clamp(.95rem, 2vw, 1.2rem); }
+        .cast-text { white-space: normal; }
     }
 }
+#posterReturn:not([hidden]) {
+    position: fixed;
+    z-index: 5;
+    top: calc(var(--safe-top, 0px) + 12px);
+    left: calc(var(--safe-left, 0px) + 12px);
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 44px;
+    padding: 0 16px 0 10px;
+    border: 1px solid #ffffff3b;
+    border-radius: 24px;
+    background: #101115eb;
+    color: #fff;
+    font: 600 16px/1 system-ui, sans-serif;
+    text-decoration: none;
+    opacity: 0;
+    pointer-events: none;
+}
+#posterReturn:is(.visible, :focus-visible) { opacity: 1; pointer-events: auto; }

@@ -15,7 +15,7 @@ import uuid
 import pytz
 import asyncio
 import secrets 
-from flask import Flask, jsonify, render_template, send_from_directory, request, session, redirect, flash, g, url_for, request
+from flask import Flask, jsonify, render_template, send_from_directory, request, session, redirect, flash, g, url_for, has_request_context
 from werkzeug.middleware.proxy_fix import ProxyFix
 from flask_wtf.csrf import CSRFProtect, CSRFError
 from flask_socketio import SocketIO, emit, join_room, leave_room
@@ -28,7 +28,7 @@ from utils.settings.routes import settings_bp
 from utils.settings import settings
 from utils.cache_manager import CacheManager, remove_plex_tokens_from_cache
 from utils.youtube_trailer import search_youtube_trailer
-from utils.appletv_discovery import scan_for_appletv, pair_appletv, submit_pin, clear_pairing, ROOT_CONFIG_PATH, turn_on_apple_tv, fix_config_format, check_credentials
+from routes.appletv_routes import apple_tv_bp
 from utils.tmdb_service import tmdb_service
 from utils.enrichment_cache import enrichment_cache
 
@@ -103,6 +103,8 @@ collection_service = CollectionService(app=app, socketio=socketio)
 
 @socketio.on('connect')
 def on_connect():
+    if not auth_manager.auth_enabled:
+        join_room('admin')
     token = request.cookies.get('auth_token')
     user_data = auth_manager.verify_auth(token)
     if user_data and 'username' in user_data:
@@ -141,10 +143,7 @@ USE_WATCH_BUTTON = True
 USE_NEXT_BUTTON = True
 PLEX_AVAILABLE = False
 JELLYFIN_AVAILABLE = False
-MOBILE_TRUNCATION = False
 EMBY_AVAILABLE = False
-ENABLE_MOVIE_LOGOS = True
-HEROUI_THEME = False
 PLEX_WATCH_TOGETHER_ENABLED = False
 
 all_plex_unwatched_movies = []
@@ -161,8 +160,8 @@ def load_settings():
     """Load all settings and update global variables"""
     global FEATURE_SETTINGS, CLIENT_SETTINGS, APPLE_TV_SETTINGS
     global PLEX_SETTINGS, JELLYFIN_SETTINGS, EMBY_SETTINGS
-    global HOMEPAGE_MODE, USE_LINKS, USE_FILTER, USE_GRID_VIEW, USE_WATCH_BUTTON, USE_NEXT_BUTTON, ENABLE_MOVIE_LOGOS, HEROUI_THEME
-    global PLEX_AVAILABLE, JELLYFIN_AVAILABLE, EMBY_AVAILABLE, MOBILE_TRUNCATION
+    global HOMEPAGE_MODE, USE_LINKS, USE_FILTER, USE_GRID_VIEW, USE_WATCH_BUTTON, USE_NEXT_BUTTON
+    global PLEX_AVAILABLE, JELLYFIN_AVAILABLE, EMBY_AVAILABLE
     global PLEX_WATCH_TOGETHER_ENABLED
 
     FEATURE_SETTINGS = settings.get('features', {})
@@ -178,9 +177,6 @@ def load_settings():
     USE_GRID_VIEW = FEATURE_SETTINGS.get('use_grid_view', True)
     USE_WATCH_BUTTON = FEATURE_SETTINGS.get('use_watch_button', True)
     USE_NEXT_BUTTON = FEATURE_SETTINGS.get('use_next_button', True)
-    MOBILE_TRUNCATION = FEATURE_SETTINGS.get('mobile_truncation', False)
-    ENABLE_MOVIE_LOGOS = FEATURE_SETTINGS.get('enable_movie_logos', True)
-    HEROUI_THEME = FEATURE_SETTINGS.get('heroui_theme', False)
     PLEX_WATCH_TOGETHER_ENABLED = bool(PLEX_SETTINGS.get('watch_together_enabled'))
 
     PLEX_AVAILABLE = (
@@ -215,9 +211,59 @@ def load_settings():
 
 user_cache_managers = {}
 global_cache_manager = None
+_media_lock = threading.RLock()
+_refresh_plex_users = False
+_refresh_global_plex = False
+
+
+def _remote_service(name, previous, enabled, config, reuse):
+    """Keep a single Jellyfin or Emby client responsible for the shared index."""
+    prefix = name.upper()
+    url = os.getenv(f'{prefix}_URL') or config.get('url')
+    key = os.getenv(f'{prefix}_API_KEY') or config.get('api_key')
+    user_id = os.getenv(f'{prefix}_USER_ID') or config.get('user_id')
+    if previous is not None:
+        credentials = ((previous.admin_api_key, previous.admin_user_id) if name == 'jellyfin'
+                       else (previous.api_key, previous.user_id))
+        if (reuse and enabled and previous.running and previous.server_url == url
+                and credentials == (key, user_id)):
+            return previous
+        previous.stop_cache_updater()
+    if not enabled:
+        return None
+
+    try:
+        if name == 'jellyfin':
+            from utils.jellyfin_service import JellyfinService as Service
+        else:
+            from utils.emby_service import EmbyService as Service
+        service = Service(url=url, api_key=key, user_id=user_id)
+    except Exception as error:
+        logger.error("Could not initialize %s (%s)", name, type(error).__name__)
+        return None
+
+    # A replacement client will publish its own fresh movie list. The previous
+    # index may describe a different server or account.
+    if previous is None and os.path.exists(service.cache_path):
+        try:
+            with open(service.cache_path) as f:
+                movies = [movie for movie in json.load(f) if movie.get('tmdb_id')]
+            if movies:
+                enrichment_cache.build_for_movies(movies)
+        except (OSError, ValueError, TypeError, AttributeError) as error:
+            logger.warning("Cannot read %s cache for enrichment (%s)", name, type(error).__name__)
+    return service
+
 
 def initialize_services():
+    """Serialize replacement of server clients and their background workers."""
+    with _media_lock:
+        return _initialize_services()
+
+
+def _initialize_services():
     """Initialize or reinitialize media services based on current settings"""
+    global _refresh_plex_users, _refresh_global_plex
     global plex, jellyfin, emby, PLEX_AVAILABLE, JELLYFIN_AVAILABLE, EMBY_AVAILABLE
     global cache_manager, global_cache_manager
     global HOMEPAGE_MODE, USE_LINKS, USE_FILTER, USE_GRID_VIEW, USE_WATCH_BUTTON, USE_NEXT_BUTTON
@@ -233,7 +279,32 @@ def initialize_services():
     except Exception as e:
         logger.error(f"Failed to initialize TMDB service: {e}")
 
-    tmdb_settings = settings.get('tmdb', {})
+    # Keep manual reinitialization available even when credentials match.
+    reuse = has_request_context() and request.endpoint == 'settings.update_settings'
+    libraries = os.getenv('PLEX_MOVIE_LIBRARIES')
+    plex_options = {
+        'url': os.getenv('PLEX_URL') or PLEX_SETTINGS.get('url'),
+        'token': os.getenv('PLEX_TOKEN') or PLEX_SETTINGS.get('token'),
+        'libraries': libraries.split(',') if libraries else PLEX_SETTINGS.get('movie_libraries', []),
+    }
+    if isinstance(plex_options['libraries'], str):
+        plex_options['libraries'] = plex_options['libraries'].split(',')
+    changed = plex is not None and (
+        not PLEX_AVAILABLE or plex.PLEX_URL != plex_options['url']
+        or plex.PLEX_TOKEN != plex_options['token']
+        or plex.PLEX_MOVIE_LIBRARIES != plex_options['libraries']
+    )
+    if changed:
+        # Keep the dictionary object shared with app.config. Reconnect viewers
+        # on demand, using the new server and their original account identity.
+        for manager in user_cache_managers.values():
+            manager.stop()
+        user_cache_managers.clear()
+        CacheManager.clear_instances()
+        if global_cache_manager:
+            global_cache_manager.stop()
+            global_cache_manager = None
+        _refresh_plex_users = _refresh_global_plex = True
 
     logger.info("Starting services initialization")
 
@@ -241,7 +312,8 @@ def initialize_services():
     if not isinstance(global_cache_manager, CacheManager): 
         try:
             logger.info("Global cache manager is None or not a CacheManager instance. Creating new one.")
-            gcm_instance = CacheManager(plex_service=None, socketio=socketio, app=app, update_interval=600)
+            gcm_instance = CacheManager(plex_service=None, socketio=socketio, app=app, update_interval=600,
+                                        load_cache=not _refresh_global_plex)
             global_cache_manager = gcm_instance 
             logger.info("Successfully created global_cache_manager instance.")
         except Exception as e_cm_init:
@@ -260,7 +332,6 @@ def initialize_services():
         app.config['GLOBAL_CACHE_MANAGER'] = None 
         app.config['CACHE_MANAGER'] = None
 
-    first_service_initialized = False 
     logger.info("Current settings state:")
 
     from utils.appletv_discovery import fix_config_format
@@ -269,152 +340,42 @@ def initialize_services():
     except Exception as e:
         logger.error(f"Failed to fix Apple TV config: {e}")
 
-    plex_enabled = bool(PLEX_SETTINGS.get('enabled')) or all([
-        os.getenv('PLEX_URL'),
-        os.getenv('PLEX_TOKEN'),
-        os.getenv('PLEX_MOVIE_LIBRARIES')
-    ])
-    jellyfin_enabled = bool(JELLYFIN_SETTINGS.get('enabled')) or all([
-        os.getenv('JELLYFIN_URL'),
-        os.getenv('JELLYFIN_API_KEY'),
-        os.getenv('JELLYFIN_USER_ID')
-    ])
-    emby_enabled = bool(EMBY_SETTINGS.get('enabled')) or all([
-        os.getenv('EMBY_URL'),
-        os.getenv('EMBY_API_KEY'),
-        os.getenv('EMBY_USER_ID')
-    ])
-
-    if plex_enabled:
-        logger.info("Initializing Plex service...")
+    if not PLEX_AVAILABLE:
+        plex = None
+    elif changed or not reuse or plex is None:
         try:
             from utils.plex_service import PlexService
-            
-            plex = PlexService(
-                url=os.getenv('PLEX_URL') or PLEX_SETTINGS.get('url'),
-                token=os.getenv('PLEX_TOKEN') or PLEX_SETTINGS.get('token'),
-                libraries=os.getenv('PLEX_MOVIE_LIBRARIES', '').split(',') if os.getenv('PLEX_MOVIE_LIBRARIES') else PLEX_SETTINGS.get('movie_libraries', []),
-                username=None,  
-                cache_manager=global_cache_manager  
-            )
-            app.config['PLEX_SERVICE'] = plex
-            PLEX_AVAILABLE = True
-
-            if not first_service_initialized:
-                logger.info("Plex is the first service, associating with global cache manager.")
-                if global_cache_manager:
-                    global_cache_manager.plex_service = plex
-                    global_cache_manager.start()
-                    with global_cache_manager._cache_lock:
-                        movies_snapshot = list(global_cache_manager._movies_memory_cache)
-                    if movies_snapshot:
-                        enrichment_cache.build_for_movies(movies_snapshot)
-                else:
-                    logger.error("Cannot associate Plex with global_cache_manager as it's None.")
-                first_service_initialized = True
-
-            logger.info("Plex service initialized successfully")
-
-        except Exception as e:
-            logger.error(f"Failed to initialize Plex service: {e}")
+            plex = PlexService(**plex_options, cache_manager=global_cache_manager,
+                               load_cache=not _refresh_global_plex)
+        except Exception as error:
+            logger.error("Failed to initialize Plex service (%s)", type(error).__name__)
             plex = None
             PLEX_AVAILABLE = False
+        else:
+            if global_cache_manager and not _refresh_global_plex:
+                with global_cache_manager._cache_lock:
+                    movies_snapshot = list(global_cache_manager._movies_memory_cache)
+                if movies_snapshot:
+                    enrichment_cache.build_for_movies(movies_snapshot)
 
-    else:
-        logger.info("Plex service is not configured")
-        plex = None
-        PLEX_AVAILABLE = False
+    jellyfin = _remote_service('jellyfin', jellyfin, JELLYFIN_AVAILABLE, JELLYFIN_SETTINGS, reuse)
+    emby = _remote_service('emby', emby, EMBY_AVAILABLE, EMBY_SETTINGS, reuse)
+    JELLYFIN_AVAILABLE = jellyfin is not None
+    EMBY_AVAILABLE = emby is not None
+    app.config.update(PLEX_SERVICE=plex, JELLYFIN_SERVICE=jellyfin, EMBY_SERVICE=emby)
 
-    if jellyfin_enabled:
-        logger.info("Initializing Jellyfin service...")
-        try:
-            from utils.jellyfin_service import JellyfinService
-            jellyfin = JellyfinService(
-                url=os.getenv('JELLYFIN_URL') or JELLYFIN_SETTINGS.get('url'),
-                api_key=os.getenv('JELLYFIN_API_KEY') or JELLYFIN_SETTINGS.get('api_key'),
-                user_id=os.getenv('JELLYFIN_USER_ID') or JELLYFIN_SETTINGS.get('user_id'),
-                update_interval=600
-            )
-            app.config['JELLYFIN_SERVICE'] = jellyfin
-            JELLYFIN_AVAILABLE = True
-            logger.info("Jellyfin service initialized successfully")
-
-            if os.path.exists(jellyfin.cache_path):
-                try:
-                    with open(jellyfin.cache_path) as f:
-                        cached_jellyfin = json.load(f)
-                    movies_for_enrichment = [m for m in cached_jellyfin if m.get('tmdb_id')]
-                    if movies_for_enrichment:
-                        enrichment_cache.build_for_movies(movies_for_enrichment)
-                except Exception as e:
-                    logger.error(f"Error loading Jellyfin cache for enrichment: {e}")
-
-            if not first_service_initialized:
-                logger.info("Jellyfin is the first service, associating with global cache manager.")
-                if global_cache_manager:
-                    global_cache_manager.jellyfin_service = jellyfin 
-                    global_cache_manager.start()
-                else:
-                    logger.error("Cannot associate Jellyfin with global_cache_manager as it's None.")
-                first_service_initialized = True
-        except Exception as e:
-            logger.error(f"Failed to initialize Jellyfin service: {e}")
-            jellyfin = None 
-            JELLYFIN_AVAILABLE = False
-    else:
-        logger.info("Jellyfin service is not configured")
-        jellyfin = None 
-        JELLYFIN_AVAILABLE = False
-
-    if emby_enabled:
-        logger.info("Initializing Emby service...")
-        try:
-            from utils.emby_service import EmbyService
-            emby = EmbyService(
-                url=os.getenv('EMBY_URL') or EMBY_SETTINGS.get('url'),
-                api_key=os.getenv('EMBY_API_KEY') or EMBY_SETTINGS.get('api_key'),
-                user_id=os.getenv('EMBY_USER_ID') or EMBY_SETTINGS.get('user_id')
-            )
-            app.config['EMBY_SERVICE'] = emby
-            EMBY_AVAILABLE = True
-            logger.info("Emby service initialized successfully")
-
-            if os.path.exists(emby.cache_path):
-                try:
-                    with open(emby.cache_path) as f:
-                        cached_emby = json.load(f)
-                    movies_for_enrichment = [m for m in cached_emby if m.get('tmdb_id')]
-                    if movies_for_enrichment:
-                        enrichment_cache.build_for_movies(movies_for_enrichment)
-                except Exception as e:
-                    logger.error(f"Error loading Emby cache for enrichment: {e}")
-
-            if not first_service_initialized:
-                logger.info("Emby is the first service, associating with global cache manager.")
-                if global_cache_manager:
-                    global_cache_manager.emby_service = emby 
-                    global_cache_manager.start()
-                else:
-                    logger.error("Cannot associate Emby with global_cache_manager as it's None.")
-
-                first_service_initialized = True
-        except Exception as e:
-            logger.error(f"Failed to initialize Emby service: {e}")
-            emby = None 
-            EMBY_AVAILABLE = False
-    else:
-        logger.info("Emby service is not configured")
-        emby = None 
-        EMBY_AVAILABLE = False
-
-    if not first_service_initialized and global_cache_manager:
-        if not getattr(global_cache_manager, 'running', False):
-             logger.info("No media services initialized, but starting global_cache_manager if not already running.")
-             global_cache_manager.start()
-    elif not first_service_initialized and not global_cache_manager:
-        logger.warning("No primary media service (Plex, Jellyfin, Emby) could be initialized successfully. "
-                       "The global_cache_manager is also None.")
-        pass 
+    if global_cache_manager:
+        global_cache_manager.plex_service = plex
+        global_cache_manager.jellyfin_service = jellyfin
+        global_cache_manager.emby_service = emby
+        # Jellyfin and Emby own their pollers. CacheManager only polls Plex.
+        if plex:
+            global_cache_manager.start()
+            if _refresh_global_plex:
+                socketio.start_background_task(global_cache_manager.start_cache_build)
+                _refresh_global_plex = False
+        else:
+            global_cache_manager.stop()
 
     seerr_settings = settings.get('seerr', {})
     seerr_enabled = (
@@ -508,6 +469,8 @@ def initialize_services():
 @app.before_request
 def load_user_context_and_cache():
     """Load user data and the appropriate cache manager before each request."""
+    if request.endpoint in {'static', 'healthz', 'root_service_worker'}:
+        return
     g.user = None
     g.media_service = plex or jellyfin or emby 
     g.cache_manager = global_cache_manager
@@ -640,6 +603,12 @@ user_cache_manager = UserCacheManager(app)
 app.config['USER_CACHE_MANAGER'] = user_cache_manager
 
 def get_user_cache_manager(internal_username=None, plex_user_id=None, user_type='local', is_admin=False):
+    """Create one manager per viewer, including during simultaneous page loads."""
+    with _media_lock:
+        return _get_user_cache_manager(internal_username, plex_user_id, user_type, is_admin)
+
+
+def _get_user_cache_manager(internal_username, plex_user_id, user_type, is_admin):
     """Get or create a cache manager for the specified user (using internal username for lookup)"""
     global user_cache_managers, global_cache_manager, plex
 
@@ -672,14 +641,23 @@ def get_user_cache_manager(internal_username=None, plex_user_id=None, user_type=
         logger.debug("get_user_cache_manager: Auth disabled (but called for non-admin context). Returning global_cache_manager.")
         return global_cache_manager
 
-    if internal_username in user_cache_managers:
-        logger.debug(f"get_user_cache_manager: Returning existing manager for non-admin user '{internal_username}'.")
-        return user_cache_managers[internal_username]
+    is_plex_related_user = user_type in ['plex', 'plex_managed']
+    previous = user_cache_managers.get(internal_username)
+    if previous:
+        service = previous.plex_service
+        same_server = not is_plex_related_user or (
+            plex and service and service.PLEX_URL == plex.PLEX_URL and service.PLEX_TOKEN == plex.PLEX_TOKEN
+            and service.PLEX_MOVIE_LIBRARIES == plex.PLEX_MOVIE_LIBRARIES
+        )
+        if same_server and previous.user_type == user_type and previous.plex_user_id == plex_user_id:
+            return previous
+        previous.stop()
+        del user_cache_managers[internal_username]
 
     logger.info(f"Creating new cache manager for display user: '{display_username}' (internal: '{internal_username}', type: '{user_type}')")
 
-    is_plex_related_user = user_type in ['plex', 'plex_managed']
-    global_plex_service = plex 
+    global_plex_service = plex if is_plex_related_user else None
+    rebuild = is_plex_related_user and (_refresh_plex_users or previous is not None)
 
     if not global_plex_service and is_plex_related_user:
         logger.error(f"Global Plex service is None, which is required for user '{display_username}' (type: {user_type}).")
@@ -705,14 +683,15 @@ def get_user_cache_manager(internal_username=None, plex_user_id=None, user_type=
             logger.info(f"Creating user-specific PlexService for regular Plex user '{display_username}'")
             temp_cm_for_plex_user = CacheManager(
                 plex_service=None, socketio=socketio, app=app, 
-                username=internal_username, user_type=user_type, plex_user_id=plex_user_id
+                username=internal_username, user_type=user_type, plex_user_id=plex_user_id,
+                load_cache=not rebuild
             )
             user_specific_plex_instance = PlexService(
                 url=global_plex_service.PLEX_URL,
                 token=global_plex_service.PLEX_TOKEN,
                 libraries=global_plex_service.PLEX_MOVIE_LIBRARIES,
                 username=display_username, 
-                cache_manager=temp_cm_for_plex_user
+                cache_manager=temp_cm_for_plex_user, load_cache=not rebuild
             )
             plex_instance_to_use = user_specific_plex_instance
             logger.info(f"Using user-specific Plex instance for cache manager of '{display_username}'")
@@ -723,14 +702,14 @@ def get_user_cache_manager(internal_username=None, plex_user_id=None, user_type=
                 plex_service=None, socketio=socketio, app=app,
                 username=internal_username, 
                 user_type=user_type,
-                plex_user_id=plex_user_id
+                plex_user_id=plex_user_id, load_cache=not rebuild
             )
             managed_user_plex_instance = PlexService(
                 url=global_plex_service.PLEX_URL,
                 token=global_plex_service.PLEX_TOKEN,
                 libraries=global_plex_service.PLEX_MOVIE_LIBRARIES,
                 username=display_username, 
-                cache_manager=temp_cm_for_managed_user
+                cache_manager=temp_cm_for_managed_user, load_cache=not rebuild
             )
             plex_instance_to_use = managed_user_plex_instance
             logger.info(f"Using user-specific Plex instance for cache manager of managed user '{display_username}'")
@@ -745,18 +724,19 @@ def get_user_cache_manager(internal_username=None, plex_user_id=None, user_type=
             username=internal_username,
             service_type=user_type,
             plex_user_id=plex_user_id,
-            user_type=user_type
+            user_type=user_type, load_cache=not rebuild
         )
 
 
         if global_cache_manager and user_cm != global_cache_manager :
              user_cm._original_cache_manager = global_cache_manager
 
-        user_cm.start()
+        if is_plex_related_user:
+            user_cm.start()
 
         user_cache_managers[internal_username] = user_cm
 
-        if user_cm.all_movies_cache_path and not os.path.exists(user_cm.all_movies_cache_path):
+        if user_cm.all_movies_cache_path and (rebuild or not os.path.exists(user_cm.all_movies_cache_path)):
             logger.info(f"All movies cache missing for {display_username} at {user_cm.all_movies_cache_path}. Triggering build.")
             socketio.start_background_task(user_cm.cache_all_plex_movies)
 
@@ -764,7 +744,7 @@ def get_user_cache_manager(internal_username=None, plex_user_id=None, user_type=
             user_cm.cache_file_path and
             (not os.path.exists(user_cm.cache_file_path) or os.path.getsize(user_cm.cache_file_path) <= 2)
         )
-        if cache_missing_or_empty:
+        if rebuild or cache_missing_or_empty:
             logger.info(f"Unwatched cache missing or empty for {display_username} at {user_cm.cache_file_path}. Triggering build.")
             if global_cache_manager and user_cm != global_cache_manager:
                  global_cache_manager._initializing = False
@@ -784,7 +764,7 @@ def setup_user_cache():
     """Set the appropriate cache manager based on the current user"""
     global cache_manager, plex 
 
-    if request.path.startswith('/static/') or \
+    if request.endpoint in {'healthz', 'root_service_worker'} or request.path.startswith('/static/') or \
        request.path.startswith('/style/') or \
        request.path.startswith('/js/') or \
        request.path.startswith('/logos/') or \
@@ -797,7 +777,7 @@ def setup_user_cache():
 @app.before_request
 def check_auth_first_run():
     """Redirect to setup if authentication is enabled but no admin exists"""
-    if request.path.startswith('/static/') or \
+    if request.endpoint in {'healthz', 'root_service_worker'} or request.path.startswith('/static/') or \
        request.path.startswith('/style/') or \
        request.path.startswith('/js/') or \
        request.path.startswith('/logos/') or \
@@ -993,8 +973,7 @@ def _merge_enrichment(movie_data):
     movie['trakt_url'] = enrichment.get('trakt_url') or movie.get('trakt_url')
     movie['imdb_url'] = enrichment.get('imdb_url') or movie.get('imdb_url')
     movie['trailer_url'] = enrichment.get('trailer_url')
-    if ENABLE_MOVIE_LOGOS:
-        movie['logo_url'] = enrichment.get('logo_url')
+    movie['logo_url'] = enrichment.get('logo_url')
 
     movie['_enriched'] = True
     return movie
@@ -1089,9 +1068,16 @@ from utils.tracking_service import (
 def get_tracking_provider_label(provider):
     return PROVIDER_LABELS.get(provider, 'None')
 
+from routes.cinema import cinema_bp, in_cinema, render_cinema, check_scope
+from routes.library_routes import library_bp, current_library
+from utils.library import LibraryBuilding, LibraryUnavailable
+
+app.register_blueprint(library_bp)
+app.register_blueprint(cinema_bp)
 app.register_blueprint(request_bp)
 app.register_blueprint(now_playing_bp)
 app.register_blueprint(settings_bp)
+app.register_blueprint(apple_tv_bp)
 app.register_blueprint(poster_bp)
 app.register_blueprint(trakt_bp)
 app.register_blueprint(tracking_bp)
@@ -1146,11 +1132,20 @@ playback_monitor = PlaybackMonitor(app, interval=3)
 app.config['PLAYBACK_MONITOR'] = playback_monitor
 playback_monitor.start()
 
+@app.route('/healthz')
+def healthz():
+    return jsonify(status='ok'), 200, {'Cache-Control': 'no-store'}
+
+
+@app.route('/service-worker.js')
+def root_service_worker():
+    return send_from_directory(app.static_folder, 'js/service-worker.js', max_age=0)
+
+
+@app.route('/discover')
 @app.route('/')
 @auth_manager.require_auth
 def index():
-    features_settings = settings.get('features', {})
-    load_movie_on_start = features_settings.get('load_movie_on_start', False)
     enabled_but_unconfigured = []
 
     if PLEX_SETTINGS.get('enabled') and not all([
@@ -1185,21 +1180,27 @@ def index():
 
     service_type = session.get('service_type', 'local') if auth_manager.auth_enabled else 'local'
 
+    # Preview follows the same authentication and library checks, without
+    # switching the server-wide homepage or changing the browser preference.
+    # Discover stays interactive while the home page is a dashboard widget.
+    widget = request.path == '/' and (HOMEPAGE_MODE or request.args.get('preview') == 'homepage')
+    if not widget and in_cinema():
+        return render_cinema('cinema.html')
+    # The read-only Homepage widget always uses Modern (HeroUI). Keep the
+    # viewer's Cinema preference intact for Settings and the full app.
     return render_template(
         'index.html',
-        service_type=service_type, 
+        cinema_mode=False,
+        service_type=service_type,
         auth_enabled=auth_manager.auth_enabled,
-        homepage_mode=HOMEPAGE_MODE,
+        homepage_mode=widget,
         use_links=USE_LINKS,
         use_filter=USE_FILTER,
         use_grid_view=USE_GRID_VIEW,
         use_watch_button=USE_WATCH_BUTTON,
         use_next_button=USE_NEXT_BUTTON,
-        mobile_truncation=MOBILE_TRUNCATION,
-        enable_movie_logos=ENABLE_MOVIE_LOGOS,
-        load_movie_on_start=load_movie_on_start,
+        **auth_manager.preferences(None if widget else session.get('username')),
         settings_disabled=settings.get('system', {}).get('disable_settings', False),
-        heroui_theme=HEROUI_THEME,
         plex_watch_together=PLEX_AVAILABLE and PLEX_WATCH_TOGETHER_ENABLED,
     )
 
@@ -1232,6 +1233,9 @@ def apply_security_headers(response):
     if hasattr(g, 'clear_auth_cookie') and g.clear_auth_cookie:
         logger.info("Clearing auth cookie as authentication is now disabled")
         response.delete_cookie('auth_token')
+    if request.endpoint != 'static' and (response.mimetype == 'text/html' or response.is_json):
+        response.headers.setdefault('Cache-Control', 'private, no-store')
+        response.vary.add('Cookie')
     response.headers['X-Content-Type-Options'] = 'nosniff'
     if not HOMEPAGE_MODE:
         response.headers['X-Frame-Options'] = 'SAMEORIGIN'
@@ -1376,8 +1380,11 @@ def switch_service():
     if EMBY_AVAILABLE and bool(EMBY_SETTINGS.get('url') and EMBY_SETTINGS.get('api_key') and EMBY_SETTINGS.get('user_id')):
         available_services.append('emby')
 
+    requested_service = request.args.get('service')
+    if requested_service and requested_service not in available_services:
+        return jsonify(error="This media server isn’t available."), 400
     if len(available_services) > 1:
-        current = session.get('current_service', available_services[0]) 
+        current = session.get('current_service', available_services[0])
         try:
             current_index = available_services.index(current)
             next_index = (current_index + 1) % len(available_services)
@@ -1385,6 +1392,7 @@ def switch_service():
         except ValueError:
             new_service = available_services[0] 
 
+        new_service = requested_service or new_service
         session['current_service'] = new_service
         logger.info(f"Admin user {session.get('username')} switched service to {new_service}")
 
@@ -1509,7 +1517,8 @@ def random_movie():
                        try: 
                            emby_url = settings.get('emby', {}).get('url') or os.getenv('EMBY_URL') 
                            if not emby_url: raise ValueError("Emby URL not configured") 
-                           emby_instance = EmbyService( 
+                           emby_instance = EmbyService(
+                               start_updater=False,
                                url=emby_url,
                                api_key=user_creds['service_token'],
                                user_id=user_creds['service_user_id']
@@ -1526,7 +1535,8 @@ def random_movie():
                        emby_user_id = settings.get('emby', {}).get('user_id') or os.getenv('EMBY_USER_ID') 
                        if not all([emby_url, emby_api_key, emby_user_id]): 
                            raise ValueError("Emby not fully configured in settings for admin access.") 
-                       emby_instance = EmbyService( 
+                       emby_instance = EmbyService(
+                           start_updater=False,
                            url=emby_url,
                            api_key=emby_api_key,
                            user_id=emby_user_id
@@ -1610,7 +1620,8 @@ def next_movie():
                        try: 
                            emby_url = settings.get('emby', {}).get('url') or os.getenv('EMBY_URL') 
                            if not emby_url: raise ValueError("Emby URL not configured") 
-                           emby_instance = EmbyService( 
+                           emby_instance = EmbyService(
+                               start_updater=False,
                                url=emby_url,
                                api_key=user_creds['service_token'],
                                user_id=user_creds['service_user_id']
@@ -1629,7 +1640,8 @@ def next_movie():
                        if not all([emby_url, emby_api_key, emby_user_id]): 
                            logger.error(f"Admin Emby access failed: Settings incomplete. URL={emby_url}, Key={'******' if emby_api_key else 'None'}, UserID={emby_user_id}") 
                            raise ValueError("Emby not fully configured in settings for admin access.") 
-                       emby_instance = EmbyService( 
+                       emby_instance = EmbyService(
+                           start_updater=False,
                            url=emby_url,
                            api_key=emby_api_key,
                            user_id=emby_user_id
@@ -1696,7 +1708,8 @@ def filter_movies():
                        try: 
                            emby_url = settings.get('emby', {}).get('url') or os.getenv('EMBY_URL') 
                            if not emby_url: raise ValueError("Emby URL not configured") 
-                           emby_instance = EmbyService( 
+                           emby_instance = EmbyService(
+                               start_updater=False,
                                url=emby_url,
                                api_key=user_creds['service_token'],
                                user_id=user_creds['service_user_id']
@@ -1713,7 +1726,8 @@ def filter_movies():
                        emby_user_id = settings.get('emby', {}).get('user_id') or os.getenv('EMBY_USER_ID') 
                        if not all([emby_url, emby_api_key, emby_user_id]): 
                            raise ValueError("Emby not fully configured in settings for admin access.") 
-                       emby_instance = EmbyService( 
+                       emby_instance = EmbyService(
+                           start_updater=False,
                            url=emby_url,
                            api_key=emby_api_key,
                            user_id=emby_user_id
@@ -1839,6 +1853,7 @@ def get_pg_ratings():
                             emby_url = settings.get('emby', {}).get('url') or os.getenv('EMBY_URL')
                             if not emby_url: raise ValueError("Emby URL not configured")
                             emby_instance = EmbyService(
+                                start_updater=False,
                                 url=emby_url,
                                 api_key=user_creds['service_token'],
                                 user_id=user_creds['service_user_id']
@@ -1856,6 +1871,7 @@ def get_pg_ratings():
                         if not all([emby_url, emby_api_key, emby_user_id]):
                             raise ValueError("Emby not fully configured in settings for admin access.")
                         emby_instance = EmbyService(
+                            start_updater=False,
                             url=emby_url,
                             api_key=emby_api_key,
                             user_id=emby_user_id
@@ -1939,7 +1955,8 @@ def filtered_movie_count():
                 if not jellyfin_url:
                     raise ValueError("Jellyfin URL is not configured.")
 
-                jellyfin_instance = JellyfinService(url=jellyfin_url, user_id=user_id, api_key=api_key)
+                jellyfin_instance = JellyfinService(url=jellyfin_url, user_id=user_id, api_key=api_key,
+                                                    start_updater=False)
                 count = jellyfin_instance.get_filtered_movie_count(filters, user_id=user_id, api_key=api_key)
                 logger.debug(f"Jellyfin service returned count: {count}")
             except Exception as e:
@@ -1969,7 +1986,7 @@ def filtered_movie_count():
                  logger.debug("Using default/admin Emby credentials for count (no user context).")
 
             try:
-                emby_instance = EmbyService(user_id=user_id, api_key=api_key)
+                emby_instance = EmbyService(start_updater=False, user_id=user_id, api_key=api_key)
                 count = emby_instance.get_filtered_movie_count(filters) 
                 logger.debug(f"Emby service returned count: {count}")
             except Exception as e:
@@ -1990,6 +2007,9 @@ def filtered_movie_count():
 @app.route('/clients')
 @auth_manager.require_auth 
 def clients():
+    failure = check_scope()
+    if failure:
+        return failure
     current_service = session.get('current_service', get_available_service())
     try:
         service_instance = g.media_service
@@ -2011,6 +2031,7 @@ def clients():
                             emby_url = settings.get('emby', {}).get('url') or os.getenv('EMBY_URL')
                             if not emby_url: raise ValueError("Emby URL not configured")
                             emby_instance = EmbyService(
+                                start_updater=False,
                                 url=emby_url,
                                 api_key=user_creds['service_token'],
                                 user_id=user_creds['service_user_id']
@@ -2028,6 +2049,7 @@ def clients():
                         if not all([emby_url, emby_api_key, emby_user_id]):
                             raise ValueError("Emby not fully configured in settings for admin access.")
                         emby_instance = EmbyService(
+                            start_updater=False,
                             url=emby_url,
                             api_key=emby_api_key,
                             user_id=emby_user_id
@@ -2051,6 +2073,9 @@ def clients():
 @auth_manager.require_auth
 def web_client_info():
     """Return web UI URL and server identifiers for the current media service."""
+    failure = check_scope()
+    if failure:
+        return failure
     current_service = session.get('current_service', get_available_service())
     try:
         if current_service == 'plex' and PLEX_AVAILABLE and plex:
@@ -2076,16 +2101,31 @@ def web_client_info():
             )
             resp.raise_for_status()
             system_id = resp.json().get('Id', '')
-            return jsonify({'service': 'emby', 'url': emby_url, 'systemId': system_id})
+            result = {'service': 'emby', 'url': emby_url, 'systemId': system_id}
+            # Some Emby clients need the numeric web ID, while device playback
+            # still uses the external ID. Resolve only the viewer's own titles.
+            if movie_id := request.args.get('movie_id'):
+                library = current_library()
+                if library.name != 'emby':
+                    return jsonify(error="The active library changed."), 409
+                movie = library.catalog(include_tracking=False).by_id.get(movie_id)
+                if movie is None:
+                    return jsonify(error="Movie no longer available."), 404
+                result['web_id'] = (movie.get('emby_internal_id') or
+                                    library.details(movie, set()).get('emby_internal_id') or movie_id)
+            return jsonify(result)
         return jsonify({'error': 'No service available'}), 400
     except Exception as e:
-        logger.error(f"Error getting web client info: {e}")
-        return jsonify({'error': str(e)}), 500
+        logger.warning("Cannot resolve web player (%s)", type(e).__name__)
+        return jsonify(error="Cannot open the web player right now."), 503
 
-@app.route('/play_movie/<client_id>')
+@app.route('/play_movie/<client_id>', methods=['GET', 'POST'])
 @auth_manager.require_auth
 def play_movie(client_id):
-    movie_id = request.args.get('movie_id')
+    failure = check_scope(playback=True)
+    if failure:
+        return failure
+    movie_id = (request.get_json() if request.method == 'POST' else request.args).get('movie_id')
     if not movie_id:
         return jsonify({"error": "No movie selected"}), 400
     current_service = session.get('current_service', get_available_service())
@@ -2114,6 +2154,7 @@ def play_movie(client_id):
                             emby_url = settings.get('emby', {}).get('url') or os.getenv('EMBY_URL')
                             if not emby_url: raise ValueError("Emby URL not configured")
                             emby_instance = EmbyService(
+                                start_updater=False,
                                 url=emby_url,
                                 api_key=user_creds['service_token'],
                                 user_id=user_creds['service_user_id']
@@ -2133,6 +2174,7 @@ def play_movie(client_id):
                         if not all([emby_url, emby_api_key, emby_user_id]):
                             raise ValueError("Emby not fully configured in settings for admin access.")
                         emby_instance = EmbyService(
+                            start_updater=False,
                             url=emby_url,
                             api_key=emby_api_key,
                             user_id=emby_user_id
@@ -2164,24 +2206,32 @@ def play_movie(client_id):
         logger.error(f"Error in play_movie: {e}")
         return jsonify({"error": str(e)}), 500
 
+@app.route('/api/play_status')
+@auth_manager.require_auth
+def play_status():
+    """Current step while a movie starts on the Apple TV, or null."""
+    from utils.plex_service import PlexService
+    return jsonify(progress=PlexService.apple_tv_progress)
+
 @app.route('/devices')
 @auth_manager.require_auth 
 def devices():
     """Returns list of all available TV devices"""
     devices = []
+    apple_tv_cfg = settings.get('clients', {}).get('apple_tv', {})
+    apple_tv_name = apple_tv_cfg.get('name') or "Apple TV"
     apple_tv_id_env = os.getenv('APPLE_TV_ID')
     if apple_tv_id_env:
         devices.append({
             "name": "apple_tv",
-            "displayName": "Apple TV",
+            "displayName": apple_tv_name,
             "env_controlled": True
         })
     else:
-        apple_tv_cfg = settings.get('clients', {}).get('apple_tv', {})
         if apple_tv_cfg.get('enabled') and apple_tv_cfg.get('id'):
             devices.append({
                 "name": "apple_tv",
-                "displayName": "Apple TV",
+                "displayName": apple_tv_name,
                 "env_controlled": False
             })
     tv_instances = settings.get('clients', {}).get('tvs', {}).get('instances', {})
@@ -2204,22 +2254,27 @@ def devices():
     logger.debug(f"Available devices: {devices}")
     return jsonify(devices)
 
-@app.route('/turn_on_device/<device>')
+@app.route('/turn_on_device/<device>', methods=['GET', 'POST'])
 @auth_manager.require_auth 
 def turn_on_device(device):
+    failure = check_scope()
+    if failure:
+        return failure
     if device == "apple_tv":
         try:
-            device_id = APPLE_TV_SETTINGS.get('id') or os.getenv('APPLE_TV_ID')
+            env_id = os.getenv('APPLE_TV_ID')
+            device_id = env_id or APPLE_TV_SETTINGS.get('id')
+            address = os.getenv('APPLE_TV_ADDRESS') if env_id else APPLE_TV_SETTINGS.get('address')
             if not device_id:
                 return jsonify({"error": "Apple TV ID not configured"}), 400
 
             from utils.appletv_discovery import launch_streaming_app
-            result = launch_streaming_app(device_id)
+            result = launch_streaming_app(device_id, address)
             return jsonify(result)
 
-        except Exception as e:
-            logger.error(f"Error turning on Apple TV: {str(e)}")
-            return jsonify({"error": f"Failed to turn on Apple TV: {str(e)}"}), 500
+        except Exception as error:
+            logger.warning("Apple TV launch failed (%s)", type(error).__name__)
+            return jsonify({"error": "Could not open the media app on your Apple TV."}), 500
 
     else:  
         try:
@@ -2729,101 +2784,6 @@ def test_tv_connection(tv_id):
         logger.error(f"Error during TV connection test: {str(e)}", exc_info=True)
         return jsonify({"error": str(e)}), 500
 
-@app.route('/api/appletv/scan')
-@auth_manager.require_auth
-def scan_for_appletv_devices():
-    """Scan for Apple TVs on the network"""
-    try:
-        devices = scan_for_appletv()
-        return jsonify({
-            'devices': devices,
-            'found': len(devices) > 0
-        })
-    except Exception as e:
-        logger.error(f"Error scanning for Apple TVs: {str(e)}")
-        return jsonify({
-            'error': str(e),
-            'devices': []
-        }), 500
-
-@app.route('/api/appletv/pair/<device_id>')
-@auth_manager.require_auth
-def start_appletv_pairing(device_id):
-    """Start pairing process with Apple TV"""
-    try:
-        address = request.args.get('address')
-        result = pair_appletv(device_id, address=address)
-        return jsonify(result)
-    except Exception as e:
-        logger.error(f"Error starting pairing: {str(e)}")
-        return jsonify({
-            'status': 'error',
-            'message': str(e)
-        }), 500
-
-@app.route('/api/appletv/pin/<device_id>', methods=['POST'])
-@auth_manager.require_auth
-def submit_appletv_pin(device_id):
-    """Submit PIN for Apple TV pairing"""
-    try:
-        pin = request.json.get('pin')
-        if not pin:
-            return jsonify({
-                'status': 'error',
-                'message': 'PIN is required'
-            }), 400
-
-        result = submit_pin(device_id, pin)
-        return jsonify(result)
-    except Exception as e:
-        logger.error(f"Error submitting PIN: {str(e)}")
-        return jsonify({
-            'status': 'error',
-            'message': str(e)
-        }), 500
-
-@app.route('/api/appletv/cancel/<device_id>')
-@auth_manager.require_auth
-def cancel_appletv_pairing(device_id):
-    """Cancel ongoing pairing process"""
-    try:
-        from utils.appletv_discovery import _pairing_process
-        if _pairing_process:
-            _pairing_process.close()
-            return jsonify({
-                'status': 'success',
-                'message': 'Pairing cancelled'
-            })
-        return jsonify({
-            'status': 'success',
-            'message': 'No active pairing to cancel'
-        })
-    except Exception as e:
-        logger.error(f"Error cancelling pairing: {str(e)}")
-        return jsonify({
-            'status': 'error',
-            'message': str(e)
-        }), 500
-
-@app.route('/api/appletv/check_credentials', methods=['POST'])
-@auth_manager.require_auth
-def check_appletv_credentials():
-    try:
-        data = request.get_json()
-        device_id = data.get('device_id')
-
-        if not device_id:
-            return jsonify({"error": "No device ID provided"}), 400
-
-        from utils.appletv_discovery import check_credentials
-        has_credentials = check_credentials(device_id)
-
-        return jsonify({"has_credentials": has_credentials})
-
-    except Exception as e:
-        logger.error(f"Error checking Apple TV credentials: {e}")
-        return jsonify({"error": str(e)}), 500
-
 @app.route('/setup_status')
 @auth_manager.require_auth
 def setup_status():
@@ -3162,7 +3122,7 @@ def emby_connect_auth():
         if not all([username, password]):
             return jsonify({"error": "Username and password are required"}), 400
 
-        emby = EmbyService()
+        emby = EmbyService(start_updater=False)
         auth_result = emby.authenticate_with_connect(username, password)
         return jsonify(auth_result)
     except Exception as e:
@@ -3181,7 +3141,7 @@ def emby_connect_check():
         if not server_url or not connect_token:
             return jsonify({"error": "Server URL and Connect token are required"}), 400
 
-        emby = EmbyService(url=server_url)
+        emby = EmbyService(start_updater=False, url=server_url)
         auth_result = emby.check_connect_auth(connect_token)
         return jsonify(auth_result)
     except Exception as e:
@@ -3203,7 +3163,7 @@ def emby_select_server():
         if not server_url:
             return jsonify({"error": "Missing server URL"}), 400
 
-        emby = EmbyService(url=server_url)
+        emby = EmbyService(start_updater=False, url=server_url)
 
         exchange_headers = {
             'X-Emby-Token': server_info.get('access_key'),  
@@ -3243,7 +3203,7 @@ def emby_direct_auth():
         if not all([server_url, username, password]):
             return jsonify({"error": "Server URL, username, and password are required"}), 400
 
-        emby = EmbyService(url=server_url)
+        emby = EmbyService(start_updater=False, url=server_url)
         auth_result = emby.authenticate(username, password)
 
         return jsonify(auth_result)
@@ -3264,7 +3224,7 @@ def get_emby_users():
         if not emby_url or not api_key:
             return jsonify({"error": "Missing Emby URL or API key"}), 400
 
-        emby = EmbyService(url=emby_url, api_key=api_key)
+        emby = EmbyService(start_updater=False, url=emby_url, api_key=api_key)
         users = emby.get_users()
         return jsonify({"users": users})
     except Exception as e:
@@ -3524,73 +3484,9 @@ def is_movie_in_emby(tmdb_id):
 
 from utils.version import VERSION
 
-VERSION_FILE = '/app/data/version_info.json'
+from utils.releases import register_release_routes
 
-def get_version_info():
-    if os.path.exists(VERSION_FILE):
-        try:
-            with open(VERSION_FILE, 'r') as f:
-                return json.load(f)
-        except (OSError, ValueError) as e:
-            logger.warning(f"Could not read {VERSION_FILE}: {e}")
-    return {}
-
-def save_version_info(info):
-    os.makedirs(os.path.dirname(VERSION_FILE), exist_ok=True)
-    with open(VERSION_FILE, 'w') as f:
-        json.dump(info, f)
-
-@app.route('/api/check_version')
-@auth_manager.require_auth
-def check_version():
-    try:
-        response = requests.get(
-            "https://api.github.com/repos/sahara101/Movie-Roulette/releases/latest",
-            headers={'Accept': 'application/vnd.github.v3+json'},
-            timeout=10
-        )
-        if not response.ok:
-            logger.error(f"GitHub returned {response.status_code} while checking for updates")
-            return jsonify({'error': 'Failed to check version: GitHub API returned error'}), response.status_code
-
-        release = response.json()
-        latest_version = release['tag_name'].lstrip('v')
-        current_parts = [int(x) for x in VERSION.split('.')]
-        latest_parts = [int(x) for x in latest_version.split('.')]
-        is_newer = latest_parts > current_parts
-
-        # Recording the release as seen here would spend the notification on whichever
-        # tab polled first, so the popup keeps showing until it is actually dismissed.
-        manual_check = request.args.get('manual', 'false') == 'true'
-        dismissed_version = get_version_info().get('dismissed_version')
-
-        return jsonify({
-            'update_available': is_newer,
-            'current_version': VERSION,
-            'latest_version': latest_version,
-            'changelog': release['body'],
-            'download_url': release['html_url'],
-            'show_popup': is_newer and (manual_check or dismissed_version != latest_version)
-        })
-    except Exception as e:
-        logger.error(f"Error checking version: {e}")
-        return jsonify({'error': 'Failed to check version'}), 500
-
-@app.route('/api/dismiss_update')
-@auth_manager.require_auth
-def dismiss_update():
-    try:
-        version = request.args.get('version', '').lstrip('v')
-        if not version:
-            return jsonify({'error': 'version is required'}), 400
-
-        version_info = get_version_info()
-        version_info['dismissed_version'] = version
-        save_version_info(version_info)
-        return jsonify({'status': 'success'})
-    except Exception as e:
-        logger.error(f"Error dismissing update notice: {e}")
-        return jsonify({'error': 'Failed to dismiss update'}), 500
+register_release_routes(app, auth_manager, VERSION, '/app/data/version_info.json')
 
 @app.route('/search_movies')
 @auth_manager.require_auth
@@ -3690,22 +3586,25 @@ def filter_options():
 @auth_manager.require_auth
 def grid_view():
     """Render the grid view page"""
+    if in_cinema():
+        return render_cinema('grid_cinema.html' if settings.get('features', {}).get('use_grid_view', True)
+                             else 'library.html')
     return render_template(
         'grid_view.html',
         auth_enabled=auth_manager.auth_enabled,
         settings_disabled=settings.get('system', {}).get('disable_settings', False),
-        heroui_theme=HEROUI_THEME,
     )
 
 @app.route('/collections')
 @auth_manager.require_auth
 def collections():
     """Render the collections page"""
+    if in_cinema():
+        return render_cinema('collections.html')
     return render_template(
         'collections.html',
         auth_enabled=auth_manager.auth_enabled,
         settings_disabled=settings.get('system', {}).get('disable_settings', False),
-        heroui_theme=HEROUI_THEME,
     )
 
 @app.route('/random_movies_grid')
@@ -3745,41 +3644,49 @@ def random_movies_grid():
 @auth_manager.require_auth
 def get_collections():
     """Get all movie collections"""
-    user = g.user if hasattr(g, 'user') else None
-    user_id = user['internal_username'] if user and 'internal_username' in user else get_current_user_id()
-
+    try:
+        library = current_library()
+    except (LibraryUnavailable, LibraryBuilding, OSError, requests.RequestException):
+        return jsonify(error="The media server is unavailable. Try again shortly."), 503
+    user = g.get('user')
     tracking_user_id = get_current_user_id()
     tracking_provider = get_tracking_provider(tracking_user_id)
+    current_service = library.name
+    if request.args.get('service_name', current_service) != current_service:
+        return jsonify(error="Your active library changed. Reload collections to continue."), 409
 
-    current_service = session.get('current_service', get_available_service())
-    cached_data = collection_service.get_collections_from_cache(user=user, service_name=current_service)
+    # Ordinary visits can use the last compatible snapshot during a scheduled
+    # refresh. A client already waiting for a build needs only its progress.
+    status = collection_service.refresh_status(user, current_service)
+    if status is not None and request.args.get('wait') == '1':
+        return jsonify(status='building_cache', **status), 202
+    snapshot = collection_service.current_snapshot(user, current_service, tracking_provider)
+    if snapshot is not None:
+        return jsonify({
+            "collections": snapshot['collections'],
+            "scope": library.scope[:16],
+            "service": library.name,
+            "tracking_provider": tracking_provider,
+            "tracking_provider_label": get_tracking_provider_label(tracking_provider),
+        })
+    if status is not None:
+        return jsonify(status='building_cache', **status), 202
 
-    if isinstance(cached_data, dict):
-        cached_provider = cached_data.get('tracking_provider_in_cache')
-        if cached_provider is None:
-            cached_provider = 'trakt' if cached_data.get('trakt_enabled_in_cache') else 'none'
+    if collection_service.recent_failure(user, current_service):
+        return jsonify(error="Couldn’t refresh collections. Check your media server and TMDb connection.",
+                       retry_build=True), 503
+    return _start_collection_build(current_service, user, tracking_user_id)
 
-        has_complete_library = (
-            current_service != 'plex' or
-            cached_data.get('library_cache_scope') == 'all'
-        )
-        if tracking_provider == cached_provider and has_complete_library:
-            return jsonify({
-                "collections": cached_data.get('collections', []),
-                "tracking_provider": tracking_provider,
-                "tracking_provider_label": get_tracking_provider_label(tracking_provider),
-            })
 
-    if collection_service.cache_building:
-        return jsonify({"status": "building_cache"}), 202
-
-    current_service = session.get('current_service', get_available_service())
-    cache_manager = g.cache_manager if hasattr(g, 'cache_manager') else None
-
-    logger.info(f"Rebuilding collections cache for user {user_id}. Reason: Tracking provider changed or cache is invalid/old.")
-    socketio.start_background_task(collection_service.build_collections_cache, app, current_service, cache_manager, user=user, sid=user_id, tracking_user_id=tracking_user_id)
-
-    return jsonify({"status": "building_cache"}), 202
+def _start_collection_build(service, user, tracking_user_id, manual=False):
+    started = collection_service.build_collections_cache(
+        app, service, g.get('cache_manager'), user=user, background=True,
+        sid=(user or {}).get('internal_username') or tracking_user_id, tracking_user_id=tracking_user_id,
+    )
+    progress = collection_service.refresh_status(user, service) or {}
+    if manual and not started:
+        return jsonify(status='cache build already in progress', **progress), 409
+    return jsonify(status='cache build started' if manual else 'building_cache', **progress), 202
 
 @app.route('/api/collections/trakt_watched', methods=['POST'])
 @auth_manager.require_auth
@@ -3817,19 +3724,11 @@ def get_collections_trakt_watched():
 @auth_manager.require_auth
 def build_collections_cache_endpoint():
     """API endpoint to trigger the collections cache build."""
-    if collection_service.cache_building:
-        return jsonify({'status': 'cache build already in progress'}), 409
-
-    user = g.user if hasattr(g, 'user') else None
-    user_id = user['internal_username'] if user and 'internal_username' in user else get_current_user_id()
-
-    tracking_user_id = get_current_user_id()
-
-    current_service = session.get('current_service', get_available_service())
-    cache_manager = g.cache_manager if hasattr(g, 'cache_manager') else None
-
-    socketio.start_background_task(collection_service.build_collections_cache, app, current_service, cache_manager, user=user, sid=user_id, tracking_user_id=tracking_user_id)
-    return jsonify({'status': 'cache build started'}), 202
+    try:
+        library = current_library()
+    except (LibraryUnavailable, LibraryBuilding, OSError, requests.RequestException):
+        return jsonify(error="The media server is unavailable. Try again shortly."), 503
+    return _start_collection_build(library.name, g.get('user'), get_current_user_id(), manual=True)
 
 
 @app.route('/all_movies_grid')
@@ -3953,6 +3852,17 @@ def poster_disconnect():
 import atexit
 from apscheduler.schedulers.background import BackgroundScheduler
 
+def keep_watch_partners_fresh():
+    """Watch Together also reads managed profiles, which nobody may have opened since the last start."""
+    if not (PLEX_AVAILABLE and PLEX_WATCH_TOGETHER_ENABLED):
+        return
+    for username, details in auth_manager.db.get_all_managed_users().items():
+        plex_user_id = details.get('plex_user_id')
+        # A profile that never signed in has no index, so there is nothing to refresh.
+        if os.path.exists(f'/app/data/user_data/plex_managed_{plex_user_id}/plex_all_movies.json'):
+            get_user_cache_manager(username, plex_user_id, 'plex_managed')
+
+
 def schedule_cache_updates():
     """Schedule periodic cache updates."""
     def job():
@@ -3964,6 +3874,7 @@ def schedule_cache_updates():
                     logger.info("Scheduler: No users found to update cache for.")
                     return
                 
+                keep_watch_partners_fresh()
                 for username, user_data in users.items():
                     try:
                         user = {'internal_username': username, **user_data}
@@ -4004,7 +3915,6 @@ def schedule_cache_updates():
 
     def clear_tmdb_caches():
         tmdb_service.clear_cache()
-        collection_service.get_collection_info.cache_clear()
         logger.info("Weekly TMDb lru_cache cleared — collection structures will be re-fetched on next request.")
 
     scheduler = BackgroundScheduler()

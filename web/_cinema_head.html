@@ -1,0 +1,80 @@
+<link rel="stylesheet" href="/static/vendor/fontawesome/css/all.min.css">
+{% if cinema_mode %}
+<link rel="preload" href="/static/vendor/dm-sans/dm-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/static/style/navigation.css">
+{% endif %}
+<script>
+    window.cinemaMode = {{ cinema_mode | default(false) | tojson }};
+    document.documentElement.classList.toggle('cinema-mode', window.cinemaMode);
+    function browserChoice(cookie) {
+        try { return document.cookie.split('; ').find(item => item.startsWith(cookie + '='))?.split('=')[1]; }
+        catch { return undefined; }
+    }
+    async function saveViewerChoice(key, value) {
+        const response = await fetch('/api/user/preferences', {
+            method: 'PUT',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRFToken': document.querySelector('meta[name="csrf-token"]').content,
+            },
+            body: JSON.stringify({[key]: value}),
+        });
+        const result = await response.json().catch(() => null);
+        if (!response.ok || result?.updated?.[key] !== value) throw new Error(result?.error || 'Please try again.');
+    }
+    function applyMovieBackdrop(mode) {
+        document.documentElement.dataset.movieBackdrop = mode;
+        const control = document.querySelector(`input[name="movieBackdrop"][value="${mode}"]`);
+        if (control) control.checked = true;
+    }
+    applyMovieBackdrop({{ movie_backdrop | default('cinema') | tojson }});
+    // Another tab may have changed it in the meantime.
+    for (const [target, type] of [[window, 'pageshow'], [document, 'visibilitychange']]) {
+        target.addEventListener(type, () => {
+            const mode = browserChoice('movie_roulette_backdrop');
+            if (mode && !document.hidden) applyMovieBackdrop(mode);
+        });
+    }
+    (() => {
+        const savedTheme = () => browserChoice('movie_roulette_view');
+        const initialTheme = savedTheme();
+        window.addEventListener('pageshow', event => {
+            if (event.persisted && savedTheme() !== initialTheme) location.reload();
+        });
+        document.addEventListener('click', async event => {
+            const button = event.target.closest('[data-change-view]');
+            if (!button || button.getAttribute('aria-pressed') === 'true') return;
+            const theme = button.dataset.changeView;
+            if (!['cinema', 'modern'].includes(theme)) return;
+            let message;
+            try {
+                await saveViewerChoice('theme', theme);
+                if (savedTheme() !== theme) message = 'Allow cookies for Movie Roulette to change the theme.';
+            } catch (error) {
+                message = 'Couldn’t change the theme. ' + error.message;
+            }
+            if (message) {
+                const error = document.getElementById('themeError');
+                if (error) error.textContent = message;
+                else window.alert(message);
+                return;
+            }
+            if (location.pathname === '/settings') {
+                try { sessionStorage.setItem('focusMovieTheme', theme); } catch {}
+            }
+            location.reload();
+        });
+    })();
+    {% if request.path == '/grid_view' %}
+    // When the grid was opened from Library, its history entry still holds
+    // the viewer's shelf, search and sort order. Direct visits use the link.
+    if (history.length > 1 && document.referrer === location.origin + '/library') {
+        document.addEventListener('click', event => {
+            if (!event.target.closest('a[href="/library"]')) return;
+            if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+            event.preventDefault();
+            history.back();
+        });
+    }
+    {% endif %}
+</script>

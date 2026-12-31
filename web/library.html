@@ -1,0 +1,45 @@
+{% extends "_cinema.html" %}
+{% set page = 'library' %}
+{% block title %}Library · Movie Roulette{% endblock %}
+{% block main %}
+<section class="wrap collections" inert>
+    <div class="pane-options">
+        <div class="collections-intro">
+            <div>
+                <h1>Library</h1>
+            </div>
+            <div class="actions">
+                {% if use_grid_view %}<a class="action" id="openGrid" href="/grid_view" title="See a screen of random movies"><i class="fa-solid fa-table-cells"></i> Random grid</a>{% endif %}
+                {% if use_next_button %}<button class="action primary" id="collectionShuffle" title="Pick one movie from these results"><i class="fa-solid fa-shuffle"></i> Shuffle</button>{% endif %}
+            </div>
+        </div>
+        <div class="collections-tabs" aria-label="Library">
+            <button data-shelf="all" aria-pressed="true"><i class="fa-solid fa-film"></i>All movies</button>
+            <button data-shelf="saved" aria-pressed="false"><i class="fa-regular fa-bookmark"></i>Saved <span id="savedCount"></span></button>
+            {% if use_filter %}
+            <button data-shelf="unwatched" aria-pressed="false"><i class="fa-regular fa-eye-slash"></i>Unwatched</button>
+            <button data-shelf="short" aria-pressed="false"><i class="fa-regular fa-clock"></i>90 min or less</button>
+            <button data-shelf="watched" aria-pressed="false"><i class="fa-solid fa-repeat"></i>Watch again</button>
+            {% endif %}
+        </div>
+        <div class="browse-tools">
+            <p id="collectionCount" aria-live="polite" data-screen-label="Library">Loading movies…</p>
+            {% if use_filter %}
+            <label class="input-shell"><i class="fa-solid fa-magnifying-glass"></i><input id="collectionQuery" type="search" placeholder="Find a movie" maxlength="160" aria-label="Find a movie"></label>
+            <select id="collectionGenre" aria-label="Filter by genre"><option value="">All genres</option></select>
+            {% endif %}
+            <select id="collectionSort" aria-label="Sort movies">
+                <option value="title">Title A–Z</option>
+                <option value="year">Newest first</option>
+                <option value="runtime">Shortest first</option>
+            </select>
+        </div>
+    </div>
+    <div class="pane-results">
+        <button class="action" id="loadEarlier" hidden>Show earlier movies</button>
+        <div class="poster-grid" id="collectionGrid"></div>
+        <div class="empty" id="collectionEmpty" hidden></div>
+        <button class="action" id="loadMore" hidden>Show more movies</button>
+    </div>
+</section>
+{% endblock %}

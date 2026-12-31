@@ -650,30 +650,95 @@ body.heroui-theme .client:hover {
     }
 }
 
-@media screen and (orientation: landscape) and (max-height: 600px) {
-    body:not(.in-iframe)::before {
-        content: "Please rotate your device to portrait mode";
-        position: fixed;
-        top: 0;
-        left: 0;
-        right: 0;
-        bottom: 0;
-        background: #282A2D;
-        color: #EAEAEC;
-        z-index: 9999;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        padding: 20px;
-        text-align: center;
-        font-size: 1.2em;
-    }
-
-    body:not(.in-iframe) .container {
-        display: none !important;
-    }
-
-    body:not(.in-iframe) .main-nav {
-        display: none !important;
-    }
+/* The original grid and collections share the same fixed navigation. */
+[data-pwa-layout] body > .container:has(#movie-grid, #collection-grid) {
+    box-sizing: border-box;
+    margin: var(--original-start, var(--nav-height)) 0 0;
+    width: 100%;
+    padding: 0 var(--original-right, var(--page-right)) var(--original-bottom, var(--safe-bottom)) var(--original-left, var(--page-left));
 }
+[data-pwa-layout] .container:has(#movie-grid) .filters {
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 6px;
+}
+[data-pwa-layout] .container:has(#movie-grid) .filter-selects { gap: 8px; }
+[data-pwa-layout] .container:has(#movie-grid) .filter-select {
+    min-width: 0;
+    height: 44px;
+    font-size: 16px;
+    padding-inline: 8px;
+}
+[data-pwa-layout] .container:has(#movie-grid) :is(.filter-shuffle, .filter-clear) { height: 44px; }
+[data-pwa-layout] .movie-grid .movie-card-hover {
+    opacity: 1;
+    background: transparent;
+    inset: 3px 3px auto auto;
+}
+[data-pwa-layout] .movie-grid .watch-button {
+    font-size: 0;
+    background: #101113d9 !important;
+    box-shadow: inset 0 0 0 1px #ffffff38;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border-radius: 50%;
+}
+[data-pwa-layout] .movie-grid .watch-button::after {
+    content: "";
+    display: block;
+    margin-inline: 18px 14px;
+    border-block: 7px solid transparent;
+    border-left: 12px solid white;
+}
+[data-pwa-layout="cover"] .container:has(#movie-grid) .filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+[data-pwa-layout="cover"] .filters .filter-selects { display: contents; }
+[data-pwa-layout="cover"] .filters .filter-clear:not(.hidden) { grid-row: 3; grid-column: 1 / -1; justify-self: center; }
+:is([data-pwa-layout="short"], [data-pwa-layout="open"]) #movie-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+[data-pwa-layout="short"] #movie-grid {
+    grid-template-columns: repeat(auto-fill, minmax(clamp(80px, 33dvh - 26px, 134px), 1fr));
+    gap: 8px;
+}
+[data-pwa-layout="short"] .filter-selects:has(.filter-clear:not(.hidden)) .filter-clear {
+    width: 44px;
+    justify-content: center;
+    padding: 0;
+    font-size: 0;
+    gap: 0;
+}
+[data-pwa-layout="short"] .filter-clear i { font-size: 16px; }
+[data-pwa-layout] .franchises .toolbar { padding: 0; margin-bottom: 8px; }
+[data-pwa-layout] .franchises #collection-grid { gap: 14px; padding: 6px 0; }
+[data-pwa-layout] .franchises .toolbar :is(#search-collections, #random-collection-btn) { height: 44px; }
+[data-pwa-layout="cover"] .franchises .search-container { flex-wrap: wrap; }
+[data-pwa-layout="cover"] .franchises .toolbar #random-collection-btn { width: 100%; }
+[data-pwa-layout="wide"] .franchises #collection-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+[data-pwa-layout] #collection_modal .collection-modal-content,
+[data-pwa-layout] #client_prompt_content {
+    box-sizing: border-box;
+    max-width: calc(100vw - var(--safe-left) - var(--safe-right) - 16px);
+    max-height: calc(100dvh - var(--safe-top) - var(--safe-bottom) - 16px);
+}
+[data-pwa-layout] body:not(.cinema) :is(#collection_modal, #client_prompt) {
+    box-sizing: border-box;
+    height: 100dvh;
+    padding: calc(8px + var(--safe-top)) calc(8px + var(--safe-right)) calc(8px + var(--safe-bottom)) calc(8px + var(--safe-left));
+}
+
+[data-pwa-layout] body:not(.cinema) #collection_modal .collection-modal-content {
+    padding: 14px;
+    border-radius: 16px;
+}
+[data-pwa-layout] body:not(.cinema) #collection_modal_close {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    top: 8px;
+    right: 8px;
+    border-radius: 50%;
+    background: #101113dc;
+}
+[data-pwa-layout] body:not(.cinema) #collection_modal .collection-info-header { padding-right: 48px; }

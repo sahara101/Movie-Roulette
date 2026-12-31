@@ -23,6 +23,7 @@ DEFAULT_SETTINGS = {
         'apple_tv': {
             'enabled': False,
             'id': '',
+            'address': '',
             'name': '',
             'model': ''
         },
@@ -43,8 +44,9 @@ DEFAULT_SETTINGS = {
         'homepage_mode': False,
         'enable_movie_logos': False,
         'load_movie_on_start': True,
-        'heroui_theme': True,
         'show_now_watching_card': True,
+        'show_pick_wheel': True,
+        'pick_wheel_sound': False,
         'login_backdrop': {
             'enabled': True
         },
@@ -96,6 +98,9 @@ DEFAULT_SETTINGS = {
     'simkl': {
         'client_id': '',
         'access_token': ''
+    },
+    'watchlo': {
+        'api_token': ''
     },
     'system': {
         'disable_settings': False
@@ -167,8 +172,9 @@ ENV_MAPPINGS = {
     'ENABLE_MOVIE_LOGOS': ('features', 'enable_movie_logos', lambda x: x.upper() == 'TRUE'),
     'LOAD_MOVIE_ON_START': ('features', 'load_movie_on_start', lambda x: x.upper() == 'TRUE'),
     'LOGIN_BACKDROP_ENABLED': ('features.login_backdrop', 'enabled', lambda x: x.upper() == 'TRUE'),
-    'USE_HEROUI_THEME': ('features', 'heroui_theme', lambda x: x.upper() == 'TRUE'),
     'SHOW_NOW_WATCHING_CARD': ('features', 'show_now_watching_card', lambda x: x.upper() == 'TRUE'),
+    'SHOW_PICK_WHEEL': ('features', 'show_pick_wheel', lambda x: x.upper() == 'TRUE'),
+    'PICK_WHEEL_SOUND': ('features', 'pick_wheel_sound', lambda x: x.upper() == 'TRUE'),
     # AppleTV ENV
     'APPLE_TV_ID': ('clients.apple_tv', 'id', str),
 
@@ -186,10 +192,11 @@ ENV_MAPPINGS = {
     'TRAKT_ACCESS_TOKEN': ('trakt', 'access_token', str),
     'TRAKT_REFRESH_TOKEN': ('trakt', 'refresh_token', str),
 
-    # Tracking provider / Simkl
+    # Tracking provider / Simkl / Watchlo
     'TRACKING_PROVIDER': ('tracking', 'provider', lambda x: x.strip().lower()),
     'SIMKL_CLIENT_ID': ('simkl', 'client_id', str),
     'SIMKL_ACCESS_TOKEN': ('simkl', 'access_token', str),
+    'WATCHLO_API_TOKEN': ('watchlo', 'api_token', str),
 
     # Settings
     'DISABLE_SETTINGS': ('system', 'disable_settings', lambda x: x.upper() == 'TRUE'),

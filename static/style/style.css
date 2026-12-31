@@ -1017,10 +1017,6 @@ main, #section, #movieContent {
   transform: scale(1.06);
 }
 
-#movies_container .movie-card:hover .movie-poster.no-poster {
-  transform: translate(-50%, -50%) scale(1.05);
-}
-
 /* Hover overlay — button only, sits on the poster */
 .movie-card-overlay {
   position: absolute;
@@ -1184,23 +1180,8 @@ main, #section, #movieContent {
   transition: transform 0.35s cubic-bezier(0.25, 0.46, 0.45, 0.94);
 }
 
-.movie-poster.no-poster {
-    width: 80px !important;
-    height: auto !important;
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    background-color: transparent;
-    padding: 0;
-}
-
 .movie-card:hover .movie-poster {
   transform: scale(1.04);
-}
-
-.movie-poster.no-poster:hover {
-  transform: translate(-50%, -50%) scale(1.05);
 }
 
 .movie-card p {
@@ -1663,29 +1644,6 @@ body:has(.cast-dialog) .main-nav {
   }
 }
 
-@media screen and (orientation: landscape) and (max-height: 600px) {
-  body:not(.in-iframe)::before {
-    content: "Please rotate your device to portrait mode";
-    position: fixed;
-    top: 0;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    background: #282A2D;
-    color: #EAEAEC;
-    z-index: 9999;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 20px;
-    text-align: center;
-    font-size: 1.2em;
-  }
-
-  body:not(.in-iframe) main {
-    display: none !important;
-  }
-}
 
 body.in-iframe .main-nav {
     display: none;
@@ -3029,6 +2987,15 @@ body.homepage-mode .movie_details .more-actors {
   border: 1px solid #E5A00D;
 }
 
+.device-progress > i {
+  color: #E5A00D;
+  margin-right: 8px;
+}
+
+.device-progress > span {
+  color: #FAFAFA;
+}
+
 .client.web-client {
   background-color: #2A2C31;
   color: #EAEAEC;
@@ -3338,13 +3305,6 @@ body.homepage-mode #description.truncated::after {
     object-fit: cover;
     border-radius: 8px;
     transition: transform 0.3s ease;
-}
-
-#search_results .movie-poster.no-poster {
-    object-fit: contain;
-    padding: 20px;
-    box-sizing: border-box;
-    opacity: 0.3;
 }
 
 .search-card-caption {
@@ -4708,33 +4668,206 @@ body.homepage-mode #movie-logo-container {
     margin: 0;
 }
 
-/* Watch mode pill toggle */
-.watch-mode-filter {
+/* Modern theme. Keep the nav outside the display cutout, including when a
+   running app moves between screens. Dashboard embeds keep their own layout. */
+@media (max-width: 1024px), (max-height: 600px) and (hover: none) {
+  body:has(> .main-nav):not(.in-iframe, .homepage-mode) {
+    --original-left: max(12px, var(--safe-left, 0px) + 8px);
+    --original-right: max(12px, var(--safe-right, 0px) + 8px);
+    --original-bottom: max(12px, var(--safe-bottom, 0px) + 4px);
+    --original-header: calc(52px + var(--safe-top, 0px));
+    --original-start: calc(var(--original-header) + 8px);
+    width: 100%;
+    box-sizing: border-box;
+    padding: 0;
+  }
+
+  html body:has(> .main-nav):not(.in-iframe, .homepage-mode) .main-nav {
+    box-sizing: border-box;
+    height: var(--original-header) !important;
+    padding: var(--safe-top, 0px) var(--original-right) 0 var(--original-left) !important;
+  }
+
+  body:not(.in-iframe, .homepage-mode) .main-nav .nav-links {
+    height: 100%;
     align-items: center;
-}
-
-.watch-mode-pills {
-    display: flex;
+    justify-content: space-between;
     gap: 4px;
+  }
+
+  body:not(.in-iframe, .homepage-mode) .main-nav .nav-links > .nav-link {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    box-sizing: border-box;
+    padding: 0 4px !important;
+    font-size: clamp(13px, 3.8vw, 15px) !important;
+    white-space: nowrap;
+  }
+
+  body:not(.in-iframe, .homepage-mode) .main-nav :is(.media-dropdown, .user-dropdown) {
+    max-height: calc(100dvh - var(--original-header) - var(--original-bottom));
+    overflow-y: auto;
+    box-sizing: border-box;
+  }
+
+  body:not(.in-iframe, .homepage-mode) main:has(> #section) {
+    min-height: 100dvh;
+    padding: 0;
+    margin: 0;
+  }
+
+  html body:not(.in-iframe, .homepage-mode):has(> .main-nav) #section {
+    padding: var(--original-start) var(--original-right) var(--original-bottom) var(--original-left) !important;
+    min-height: 100dvh;
+    width: 100%;
+    margin: 0;
+  }
+
+  body:not(.in-iframe, .homepage-mode) #section > .filter-container {
+    top: var(--original-start) !important;
+    right: var(--original-right) !important;
+    flex-direction: row !important;
+    align-items: center;
+    gap: 8px;
+  }
+
+  body:not(.heroui-main, .in-iframe, .homepage-mode) #filterDropdown {
+    position: fixed;
+    top: var(--original-start);
+    right: var(--original-right);
+    width: min(320px, 100vw - var(--original-left) - var(--original-right));
+    max-height: calc(100dvh - var(--original-start) - var(--original-bottom));
+    box-sizing: border-box;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  body:not(.in-iframe, .homepage-mode) #section .button_container:not(.hidden) {
+    flex-direction: row !important;
+    flex-wrap: nowrap !important;
+    align-items: center;
+    width: 100% !important;
+    box-sizing: border-box;
+    gap: 6px !important;
+    margin: 0;
+    padding: 0 !important;
+  }
+
+  body:not(.in-iframe, .homepage-mode) #section .button_container .button {
+    box-sizing: border-box;
+    flex: 0 0 44px !important;
+    width: 44px !important;
+    min-width: 0 !important;
+    height: 44px !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  body:not(.in-iframe, .homepage-mode) #section .button_container #btn_watch {
+    flex: 1 !important;
+    width: auto !important;
+    max-width: none !important;
+    font-size: 14px !important;
+  }
+
+  body:not(.in-iframe, .homepage-mode) #section .movie_details #title {
+    font-size: clamp(22px, 3.8vw, 32px) !important;
+    min-height: 0 !important;
+    margin: 0;
+    padding: 0 !important;
+    overflow-wrap: anywhere;
+  }
 }
 
-.watch-mode-pill {
-    padding: 4px 12px;
-    border: 1px solid rgba(255, 255, 255, 0.2);
-    border-radius: 6px;
-    background: transparent;
-    color: inherit;
-    cursor: pointer;
-    font-size: 0.85em;
-    font-family: inherit;
-    transition: background 0.15s, border-color 0.15s;
+/* The cover screen stacks controls next to the poster in reading order. */
+@media (max-width: 559px) {
+  body:not(.in-iframe, .homepage-mode) #section > .filter-container {
+    position: static;
+    justify-content: space-evenly;
+    width: 100%;
+  }
+
+  body:not(.in-iframe, .homepage-mode) #section:has(> #movieContent:not(.hidden)) {
+    gap: 12px;
+  }
+
+  body:not(.in-iframe, .homepage-mode) #section .movie_poster {
+    width: auto !important;
+    aspect-ratio: 2 / 3 !important;
+    height: clamp(150px, 42dvh, 360px);
+    margin: 0;
+  }
+
+  body:not(.in-iframe, .homepage-mode) #section .movie_poster #poster_img {
+    height: 100% !important;
+    max-height: 100% !important;
+    object-fit: contain;
+  }
+
+  body:not(.in-iframe, .homepage-mode) #section .button_container {
+    order: 2;
+    margin: 10px 0 !important;
+  }
+
+  body:not(.in-iframe, .homepage-mode) #section .movie_details {
+    order: 3 !important;
+    padding: 0 !important;
+  }
 }
 
-.watch-mode-pill.active {
-    background: rgba(255, 255, 255, 0.15);
-    border-color: rgba(255, 255, 255, 0.35);
-}
+/* In landscape and on the inner screen, constrain the poster by the
+   available height so playback and shuffle stay within the first screen. */
+@media (min-width: 560px) and (max-width: 1024px),
+       (min-width: 560px) and (max-height: 600px) and (hover: none) {
+  body:not(.heroui-main, .in-iframe, .homepage-mode) #section:has(> #movieContent:not(.hidden)),
+  body:not(.in-iframe, .homepage-mode) #section .movie-hero-card {
+    --poster-width: clamp(222px, 33vw, 260px);
+    --poster-height: clamp(120px, 100dvh - var(--original-start) - var(--original-bottom) - 54px, var(--poster-width) * 1.5);
+    display: grid !important;
+    grid-template-columns: var(--poster-width) minmax(0, 1fr);
+    grid-template-rows: var(--poster-height) auto;
+    align-content: start;
+    align-items: start;
+    gap: 8px 18px !important;
+  }
 
-.watch-mode-pill:hover:not(.active) {
-    background: rgba(255, 255, 255, 0.07);
+  body:not(.in-iframe, .homepage-mode) #section .movie_poster {
+    grid-area: 1 / 1;
+    width: auto !important;
+    height: 100%;
+    max-height: none !important;
+    aspect-ratio: 2 / 3 !important;
+    justify-self: center;
+    margin: 0;
+  }
+
+  body:not(.in-iframe, .homepage-mode) #section .movie_poster #poster_img {
+    width: 100%;
+    height: 100% !important;
+    max-height: 100% !important;
+    object-fit: contain !important;
+  }
+
+  body:not(.in-iframe, .homepage-mode) #section .button_container {
+    grid-area: 2 / 1;
+    align-self: start;
+  }
+
+  body:not(.in-iframe, .homepage-mode) #section .movie_details {
+    grid-area: 1 / 2 / 3;
+    align-self: start !important;
+    min-width: 0;
+    padding: 0 !important;
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+
+  body:not(.in-iframe, .homepage-mode) #section:has(.filter-container) .movie_details {
+    padding-top: 60px !important;
+  }
+
+  body:not(.in-iframe, .homepage-mode) #section .movie_details #title {
+    text-align: left !important;
+  }
 }

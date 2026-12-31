@@ -1,0 +1,25 @@
+{# The same link and label serve both the horizontal tabs and the Duo rail. #}
+<svg class="mr-side-icon" width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+     stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+    {% if path == '/' %}
+    <path d="M12 21H22M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/>
+    <g fill="currentColor" stroke="none">
+        <circle cx="12" cy="7" r="2"/><circle cx="7" cy="12" r="2"/>
+        <circle cx="17" cy="12" r="2"/><circle cx="12" cy="17" r="2"/>
+        <path d="M10.7 10v4l3.5-2Z"/>
+    </g>
+    {% elif path == '/library' %}
+    <rect x="2.5" y="3.5" width="19" height="17" rx="3"/>
+    <path d="M6.5 4v16m11-16v16M3 9h3m12 0h3M3 15h3m12 0h3"/>
+    <path d="M10 8.7v6.6l5.2-3.3Z" stroke="none" fill="currentColor"/>
+    {% elif path == '/collections' %}
+    <rect x="2.5" y="9" width="19" height="12.5" rx="3"/>
+    <path d="M5 5.7h14M8 2.5h8"/>
+    {% elif path == '/requests' %}
+    <path d="M2 7a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v2a3 3 0 0 0 0 6v2a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-2a3 3 0 0 0 0-6Z"/>
+    <path d="M10 9.5v5M7.5 12h5m3-6.5v1m0 4.5v2m0 4.5v1"/>
+    {% elif path == '/poster' %}
+    <rect x="2" y="4" width="20" height="14" rx="2.7"/>
+    <path d="M8 21h8M12 18v3"/>
+    {% endif %}
+</svg>

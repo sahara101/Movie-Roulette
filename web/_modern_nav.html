@@ -1,0 +1,33 @@
+<nav class="main-nav" aria-label="Main">
+    <div class="nav-links">
+        <div class="nav-link media-menu">
+            {% set current = '/' if request.path == '/discover' else request.path %}
+            {% set section = {'/collections': 'Collections', '/library': 'Library', '/requests': 'Requests'}.get(current, 'Movies') %}
+            <button type="button" class="media-menu-trigger" aria-label="{{ section }}" aria-expanded="false" aria-controls="movieMenu">
+                {{ section }}
+            </button>
+            <div class="media-dropdown" id="movieMenu">
+                {% for path, label in [('/library', 'Library'), ('/requests', 'Requests'), ('/', 'Movies'), ('/collections', 'Collections')] if path != current %}
+                <a href="{{ path }}" class="dropdown-item">{{ label }}</a>
+                {% endfor %}
+            </div>
+        </div>
+        <a href="/poster" class="nav-link" target="_blank" rel="noopener">Movie Poster</a>
+        {% if auth_enabled %}
+        <div class="nav-link user-menu">
+            <button type="button" class="user-menu-trigger" aria-label="Account options" aria-expanded="false" aria-controls="userMenu">
+                <i class="fa-solid fa-user-circle" aria-hidden="true"></i>
+                <span class="user-name">{{ session.username }}</span>
+            </button>
+            <div class="user-dropdown" id="userMenu">
+                {% if not settings_disabled %}
+                <a href="/settings" class="dropdown-item"><i class="fa-solid fa-cog" aria-hidden="true"></i> Settings</a>
+                {% endif %}
+                <a href="/logout" class="dropdown-item"><i class="fa-solid fa-sign-out-alt" aria-hidden="true"></i> Logout</a>
+            </div>
+        </div>
+        {% elif not settings_disabled %}
+        <a href="/settings" class="nav-link">Settings</a>
+        {% endif %}
+    </div>
+</nav>

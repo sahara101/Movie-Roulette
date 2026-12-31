@@ -128,43 +128,6 @@
         onVisibilityChange();
     }
 
-    function initNavDropdowns() {
-        var menus = document.querySelectorAll('.media-menu, .user-menu');
-
-        function closeAll(except) {
-            menus.forEach(function (menu) {
-                if (menu === except) return;
-                var drop = menu.querySelector('.media-dropdown, .user-dropdown, .account-dropdown');
-                if (drop) drop.classList.remove('open');
-                menu.classList.remove('nav-open');
-            });
-        }
-
-        menus.forEach(function (menu) {
-            var trigger = menu.querySelector('.media-menu-trigger, .user-menu-trigger');
-            var drop = menu.querySelector('.media-dropdown, .user-dropdown, .account-dropdown');
-            if (!trigger || !drop) return;
-
-            trigger.addEventListener('click', function (e) {
-                e.stopPropagation();
-                var isOpen = drop.classList.contains('open');
-                closeAll(null);
-                if (!isOpen) {
-                    drop.classList.add('open');
-                    menu.classList.add('nav-open');
-                }
-            });
-        });
-
-        document.addEventListener('click', function () {
-            closeAll(null);
-        });
-
-        document.addEventListener('keydown', function (e) {
-            if (e.key === 'Escape') closeAll(null);
-        });
-    }
-
     function patchEnrichmentTransition() {
         var STAGGER_MS = 75;
         var ENRICHABLE_IDS = ['directors', 'writers', 'actors'];
@@ -372,7 +335,6 @@
 
     function init() {
         initMovieContentObserver();
-        initNavDropdowns();
         initMovieLoadTransition();
         patchEnrichmentTransition();
         initCardControls();

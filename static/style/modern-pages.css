@@ -1,0 +1,76 @@
+/* Library and Requests in the Modern theme. cinema.css and requests.css keep
+   the layout, and this file replaces their colors, type and surfaces. */
+:root {
+    --ink: #09090b;
+    --panel: #111113;
+    --well: #18181b;
+    --gold: #e5a00d;
+    --bright: #f8d68b;
+    --text: #fafafa;
+    --soft: #d4d4d8;
+    --muted: #a1a1aa;
+    --line: rgb(255 255 255 / 10%);
+    --hover: rgb(255 255 255 / 7%);
+    --font: "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+/* The bar stays in the page flow, so every fold layout can place it. */
+body.heroui-theme.cinema .main-nav { position: sticky; flex: none; }
+body.heroui-theme.cinema .main-nav .user-menu-trigger { font-weight: 500; }
+body.heroui-theme.cinema .main-nav .user-dropdown { top: 100%; padding: 0; min-width: 180px; }
+body.heroui-theme.cinema .main-nav .dropdown-item { padding: 12px 16px; border-radius: 0; }
+[data-pwa-layout] body.heroui-theme.cinema .main-nav {
+    height: var(--nav-height);
+    padding-inline: calc(var(--safe-left) + 12px) calc(var(--safe-right) + 12px);
+}
+[data-duo] body.heroui-theme.cinema .main-nav { grid-area: head; }
+
+.cinema h1 {
+    font-family: "Instrument Serif", serif; font-weight: 400; letter-spacing: -.01em;
+    background: linear-gradient(135deg, #fff, rgb(255 255 255 / 72%));
+    background-clip: text; -webkit-text-fill-color: transparent;
+}
+.cinema h1 em { -webkit-text-fill-color: var(--gold); }
+.cinema h2 { font-weight: 600; letter-spacing: -.02em; }
+
+.action, .choice, .input-shell, select { background: rgb(255 255 255 / 4%); border-color: var(--line); }
+.action { min-height: 44px; padding-inline: 20px; font-size: 14px; font-weight: 600; }
+.action i { font-size: 14px; }
+.action.primary {
+    color: #09090b; background: linear-gradient(135deg, var(--primary), var(--secondary)); border-color: transparent;
+}
+
+body.heroui-theme.cinema #switch_service { background: transparent; border: 0; }
+
+body.heroui-theme.cinema .collections-tabs {
+    width: fit-content; max-width: 100%; gap: 2px; padding: 4px;
+    background: rgb(255 255 255 / 4%); border: 1px solid var(--line); border-radius: 12px;
+}
+body.heroui-theme.cinema .collections-tabs button { padding: 9px 15px; border: 0; border-radius: 8px; font-size: 14px; font-weight: 500; }
+body.heroui-theme.cinema .collections-tabs button[aria-pressed=true] { background: rgb(229 160 13 / 15%); }
+[data-pwa-layout] body.heroui-theme.cinema .collections-tabs button { min-height: 44px; }
+[data-duo] body.heroui-theme.cinema .collections-tabs button { padding-inline: 10px; }
+
+.cinema .poster-art { border-radius: 12px; box-shadow: 0 4px 12px rgb(0 0 0 / 50%); transition: border-color .2s, box-shadow .2s, transform .2s; }
+.poster-card .card-title { font-weight: 500; letter-spacing: 0; }
+
+html:not([data-duo]) .request-page { padding-block: 40px 60px; }
+html:not([data-duo]) .request-heading {
+    padding: clamp(24px, 4vw, 48px);
+    background: rgb(255 255 255 / 4%); border: 1px solid var(--line); border-radius: 24px;
+    box-shadow: 0 10px 40px rgb(0 0 0 / 45%);
+}
+.request-heading::before { display: none; }
+
+@media (hover: hover) {
+    .action:not(:disabled):hover { background-color: var(--hover); border-color: rgb(255 255 255 / 20%); }
+    .action.primary:not(:disabled):hover { box-shadow: var(--shadow-glow-primary); border-color: transparent; }
+    .poster-link:hover .poster-art { transform: translateY(-4px); box-shadow: 0 10px 40px rgb(0 0 0 / 60%), 0 0 0 1px rgb(229 160 13 / 45%); }
+    .poster-link:hover .poster-art > img { transform: none; }
+}
+@media (max-width: 1024px) {
+    body.heroui-theme.cinema { --toolbar-height: 52px; }
+    body.heroui-theme.cinema .main-nav { height: calc(52px + var(--safe-top, 0px)); padding-inline: 12px; }
+    body.heroui-theme.cinema .nav-links { justify-content: space-between; gap: 4px; }
+    body.heroui-theme.cinema .nav-links > .nav-link { display: flex; align-items: center; min-height: 44px; padding: 0 4px; white-space: nowrap; }
+}

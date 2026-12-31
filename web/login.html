@@ -3,48 +3,54 @@
 
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport"
-        content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-    <meta name="apple-mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <meta name="orientation" content="portrait">
-    <meta name="screen-orientation" content="portrait">
+    {% include '_pwa.html' %}
     <title>Login - Movie Roulette</title>
     <link rel="stylesheet" href="/static/style/login.css">
+    {% if cinema_mode %}
+    <link rel="stylesheet" href="/static/style/navigation.css">
+    <link rel="stylesheet" href="/static/style/auth-cinema.css">
+    <script defer src="/static/js/cinema/access.js"></script>
+    {% else %}
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link
         href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700;800;900&family=Instrument+Serif:ital@0;1&family=Geist+Mono:wght@400;500;600&display=swap"
         rel="stylesheet">
-    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css" rel="stylesheet">
-    <link rel="manifest" href="/static/manifest.json">
-    <link rel="icon" href="/static/icons/favicon.ico">
+    {% endif %}
+    <link href="/static/vendor/fontawesome/css/all.min.css" rel="stylesheet">
     <meta name="csrf-token" content="{{ csrf_token() }}">
-    {% if heroui_theme %}
+    {% if not cinema_mode %}
     <link rel="stylesheet" href="/static/style/heroui-theme.css">
     <link rel="stylesheet" href="/static/style/aceternity-effects.css">
     {% endif %}
+    <link rel="stylesheet" href="/static/style/duo.css">
 </head>
-{% set _login_cls = ('has-backdrop' if login_backdrop_enabled else '') + (' heroui-theme' if heroui_theme else '') %}
+{% set _login_cls = ('has-backdrop' if login_backdrop_enabled else '') + (' cinema-login' if cinema_mode else ' heroui-theme') %}
 <body{% if _login_cls.strip() %} class="{{ _login_cls.strip() }}" {% endif %}>
+    {% if cinema_mode %}{% set splash_background = '#0e0f12' %}{% endif %}
+    {% include '_splash.html' %}
     {% if login_backdrop_enabled %}
     <div id="backdrop-container"></div>
     {% endif %}
-    <div class="login-container">
+    <div class="login-container" role="main">
         <div class="login-card">
             <div class="logo-section">
-                <video class="app-logo" autoplay loop muted playsinline disablePictureInPicture>
-                    <source src="/static/icons/icon.mp4" type="video/mp4">
-                </video>
+                {% if cinema_mode %}
+                {% set brand_icon = 'icon.svg' %}
+                {% include "_brand.html" %}
+                <h1 data-screen-label="Movie Roulette" data-screen-detail="Sign in">Sign in</h1>
+                {% else %}
+                <img class="app-logo" alt="" width="100" height="100" src="/static/icons/icon.svg">
                 <h1>Movie Roulette</h1>
+                {% endif %}
             </div>
 
             {% if any_service_enabled %}
             <div class="services-login-section">
                 <div class="media-server-dropdown">
-                    <button class="dropdown-toggle" id="media-server-toggle">
+                    <button class="dropdown-toggle" id="media-server-toggle" type="button" aria-expanded="false" aria-controls="media-server-menu">
                         <i class="fas fa-server"></i>
-                        <span>Login with Media Server</span>
+                        <span>Sign in with a media server</span>
                         <i class="fas fa-chevron-down"></i>
                     </button>
                     <div class="dropdown-menu" id="media-server-menu">
@@ -80,7 +86,7 @@
             <div id="login-form-container">
                 <form action="/login" method="POST" class="login-form">
                     {% if error %}
-                    <div class="error-message">
+                    <div class="error-message" role="alert">
                         <i class="fas fa-exclamation-circle"></i>
                         {{ error }}
                     </div>
@@ -89,17 +95,17 @@
                         <label for="username">Username</label>
                         <div class="input-with-icon">
                             <i class="fas fa-user"></i>
-                            <input type="text" id="username" name="username" required>
+                            <input type="text" id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required>
                         </div>
                     </div>
                     <div class="form-group">
                         <label for="password">Password</label>
                         <div class="input-with-icon">
                             <i class="fas fa-lock"></i>
-                            <input type="password" id="password" name="password" required>
+                            <input type="password" id="password" name="password" autocomplete="current-password" required>
                         </div>
                     </div>
-                    <p class="form-hint">Plex Managed Users: use this form.</p>
+                    {% if services and services.plex %}<p class="form-hint">Plex managed users can sign in here.</p>{% endif %}
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
                     <input type="hidden" name="next" value="{{ next }}">
                     <button type="submit" class="login-button">
@@ -143,14 +149,14 @@
                     <label for="jellyfin-username">Username</label>
                     <div class="input-with-icon">
                         <i class="fas fa-user"></i>
-                        <input type="text" id="jellyfin-username" required>
+                        <input type="text" id="jellyfin-username" autocomplete="username" autocapitalize="none" required>
                     </div>
                 </div>
                 <div class="form-group">
                     <label for="jellyfin-password">Password</label>
                     <div class="input-with-icon">
                         <i class="fas fa-lock"></i>
-                        <input type="password" id="jellyfin-password" required>
+                        <input type="password" id="jellyfin-password" autocomplete="current-password" required>
                     </div>
                 </div>
                 <div class="form-buttons">
@@ -171,14 +177,14 @@
                     <label for="emby-username">Username</label>
                     <div class="input-with-icon">
                         <i class="fas fa-user"></i>
-                        <input type="text" id="emby-username" required>
+                        <input type="text" id="emby-username" autocomplete="username" autocapitalize="none" required>
                     </div>
                 </div>
                 <div class="form-group">
                     <label for="emby-password">Password</label>
                     <div class="input-with-icon">
                         <i class="fas fa-lock"></i>
-                        <input type="password" id="emby-password" required>
+                        <input type="password" id="emby-password" autocomplete="current-password" required>
                     </div>
                 </div>
                 <div class="form-buttons">
@@ -224,6 +230,15 @@
                     clearInterval(backdropIntervalId);
                     backdropIntervalId = null;
                 }
+            }
+
+            function showBackdrop(image) {
+                const previous = backdropContainer.lastElementChild;
+                const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+                image.alt = '';
+                backdropContainer.append(image);
+                image.animate({ opacity: [0, 1] }, { duration: still ? 0 : 1600, easing: 'ease-in-out' })
+                    .onfinish = () => previous?.remove();
             }
 
             async function fetchAndSetNewBackdrops() {
@@ -275,10 +290,10 @@
                 }
 
                 const img = new Image();
-                img.onload = () => {
-                    if (document.body.classList.contains('has-backdrop')) {
-                        backdropContainer.style.backgroundImage = `url(${imageUrl})`;
-                    }
+                img.onload = async () => {
+                    // Decode the full-size picture first, or the fade starts with a stutter.
+                    await img.decode().catch(() => {});
+                    if (document.body.classList.contains('has-backdrop')) showBackdrop(img);
                     currentBackdropIndex++;
                     if (currentBackdropIndex >= backdrops.length) {
                         fetchAndSetNewBackdrops().then(success => {
@@ -313,7 +328,9 @@
                 if (success && backdrops.length > 0) {
                     loadBackdrop();
                     if (backdropIntervalId) clearInterval(backdropIntervalId);
-                    backdropIntervalId = setInterval(loadBackdrop, 10000);
+                    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+                        backdropIntervalId = setInterval(loadBackdrop, 10000);
+                    }
                 } else {
                     revertToDefaultLogin();
                 }
@@ -329,20 +346,35 @@
         const dropdownMenu = document.getElementById('media-server-menu');
 
         if (toggleBtn && dropdownMenu) {
-            toggleBtn.addEventListener('click', function () {
-                dropdownMenu.classList.toggle('show');
-            });
-
-            document.addEventListener('click', function (event) {
-                if (!toggleBtn.contains(event.target) && !dropdownMenu.contains(event.target)) {
-                    dropdownMenu.classList.remove('show');
+            function setExpanded(open) {
+                dropdownMenu.classList.toggle('show', open);
+                toggleBtn.setAttribute('aria-expanded', String(open));
+            }
+            toggleBtn.addEventListener('click', () => setExpanded(!dropdownMenu.classList.contains('show')));
+            toggleBtn.addEventListener('keydown', event => {
+                if (event.key === 'ArrowDown') {
+                    event.preventDefault();
+                    setExpanded(true);
+                    dropdownMenu.querySelector('button')?.focus();
                 }
+            });
+            document.addEventListener('keydown', event => {
+                if (event.key === 'Escape' && dropdownMenu.classList.contains('show')) {
+                    setExpanded(false);
+                    toggleBtn.focus();
+                }
+            });
+            document.addEventListener('click', event => {
+                if (!toggleBtn.contains(event.target)) setExpanded(false);
+            });
+            document.addEventListener('focusin', event => {
+                if (!toggleBtn.contains(event.target) && !dropdownMenu.contains(event.target)) setExpanded(false);
             });
         }
 
         });
     </script>
-    {% if heroui_theme %}
+    {% if not cinema_mode %}
     <script src="/static/js/theme-effects.js"></script>{% endif %}
     </body>
 

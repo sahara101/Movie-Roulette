@@ -1,0 +1,37 @@
+.request-page { padding-block: clamp(44px, 6vw, 100px) 60px; }
+.request-heading { position: relative; isolation: isolate; max-width: 100%; }
+.request-heading::before {
+    content: ''; position: absolute; z-index: -1; pointer-events: none;
+    inset: -35px 0 -18px auto; width: min(52%, 685px); opacity: .63;
+    background: url(/static/images/projector.webp) right 48% / cover no-repeat;
+    mask-image: radial-gradient(ellipse 52% 55% at 55% 52%, black 22%, transparent 98%);
+}
+.request-heading h1 { font-size: clamp(44px, 5vw, 84px); margin: 0 0 12px; }
+.request-heading em { font-style: normal; color: var(--gold); }
+.request-heading p { max-width: min(100%, 550px); font-size: clamp(16px, 1.24vw, 20px); color: var(--soft); line-height: 1.55; }
+#requestForm { margin: 26px 0 14px; display: flex; gap: 12px; max-width: 660px; }
+#requestForm .input-shell { flex: 1; background: var(--panel); min-width: 0; }
+#requestForm input { font-size: 16px; }
+.request-links { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 24px; }
+.request-links .text-btn { display: inline-flex; gap: 8px; align-items: center; }
+.request-links :is(.text-btn:focus-visible, .text-btn:hover) { color: var(--gold); }
+.request-rule { height: 1px; background: var(--line); margin-block: clamp(35px, 4vw, 65px) 32px; }
+#requestResults .shelf-header { flex-wrap: wrap; margin-bottom: 12px; }
+#requestGrid { margin-block: 26px; }
+#requestMore { display: flex; margin-inline: auto; }
+#requestGrid .poster-card { gap: 12px; }
+#requestGrid .action { width: 100%; min-height: 38px; }
+#requestGrid .action:not(:disabled):hover { color: var(--gold); }
+@media (max-width: 950px) {
+    .request-heading::before { opacity: .25; width: 65%; }
+}
+@media (max-width: 620px) {
+    .request-heading::before { display: none; }
+    #requestForm { gap: 8px; }
+    #requestForm .action { padding-inline: 16px; }
+    #requestForm .input-shell { gap: 8px; padding-inline: 12px; }
+    .request-links { gap: 4px 15px; }
+    .request-links .text-btn { font-size: 13px; }
+}
+
+#recentRequests .muted { margin: 12px 0 24px; }

@@ -1,0 +1,44 @@
+/* The people picker inside the filters of both themes. */
+.together { --together-accent: var(--gold, #e5a00d); --together-line: var(--line, rgb(255 255 255 / 12%)); }
+/* A long friend list scrolls. The padding leaves room for the focus ring. */
+.together-people { display: flex; flex-wrap: wrap; gap: 8px; max-height: 192px; overflow-y: auto; margin: -4px; padding: 4px; }
+.together-person, .together-source { position: relative; display: flex; align-items: center; cursor: pointer; }
+.together-person {
+    gap: 9px; min-width: 0; max-width: 100%; box-sizing: border-box; min-height: 40px; padding: 4px 15px 4px 5px;
+    border: 1px solid var(--together-line); border-radius: 999px; font-size: 14px; font-weight: 600; color: var(--soft, #d3d4d8);
+    transition: color .15s, background-color .15s, border-color .15s;
+}
+.together-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.together-face {
+    flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%;
+    background: rgb(255 255 255 / 11%); font-size: 13px; font-weight: 700;
+}
+.together-person input, .together-source input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.together-person:has(input:checked) {
+    color: var(--together-accent); border-color: color-mix(in srgb, var(--together-accent) 60%, transparent);
+    background: color-mix(in srgb, var(--together-accent) 11%, transparent);
+}
+.together-person:has(input:checked) .together-face { color: #17130b; background: var(--together-accent); }
+.together-person:focus-within { outline: 2px solid var(--together-accent); outline-offset: 2px; }
+.together-source:focus-within { outline: 2px solid var(--together-accent); outline-offset: -2px; }
+.together-sources { margin-top: 16px; border: 1px solid var(--together-line); border-radius: 12px; }
+.together-sources[hidden] { display: none; }
+.together-source { gap: 11px; min-height: 46px; padding: 0 14px; font-size: 14px; font-weight: 600; color: var(--soft, #d3d4d8); border-radius: 11px; }
+.together-source + .together-source { border-top: 1px solid var(--together-line); border-start-start-radius: 0; border-start-end-radius: 0; }
+.together-source::before {
+    content: ""; flex: none; width: 18px; height: 18px; box-sizing: border-box; border-radius: 50%; border: 2px solid rgb(255 255 255 / 38%);
+}
+.together-source:has(input:checked) { color: var(--text, #fafafa); }
+.together-source:has(input:checked)::before { border: 5px solid var(--together-accent); }
+.together-source.unavailable { opacity: .5; }
+.together-source.unavailable, .together-source.unavailable input { cursor: default; }
+.together-label { flex: 1; min-width: 0; }
+.together-count { font-variant-numeric: tabular-nums; color: var(--muted, #a1a1aa); }
+.together-source:has(input:checked) .together-count { color: var(--together-accent); }
+.together-hint { margin: 12px 0 0; font-size: 13px; font-weight: 400; line-height: 1.45; color: var(--muted, #a1a1aa); }
+.together-people:empty + .together-sources + .together-hint { margin-top: 0; }
+.together-retry { padding: 0; border: 0; background: none; color: var(--together-accent); font: inherit; font-weight: 650; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+@media (hover: hover) {
+    .together-person:hover { background: rgb(255 255 255 / 7%); }
+    .together-source:not(.unavailable):hover { color: var(--text, #fafafa); }
+}

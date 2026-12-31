@@ -8,11 +8,12 @@ from utils.settings import settings
 from utils.version import VERSION
 
 
-VALID_TRACKING_PROVIDERS = ('none', 'trakt', 'simkl')
+VALID_TRACKING_PROVIDERS = ('none', 'trakt', 'simkl', 'watchlo')
 PROVIDER_LABELS = {
     'none': 'None',
     'trakt': 'Trakt',
     'simkl': 'Simkl',
+    'watchlo': 'Watchlo',
 }
 
 
@@ -69,6 +70,8 @@ def get_tracking_provider(user_id=None):
             return 'trakt'
         if os.getenv('SIMKL_ACCESS_TOKEN'):
             return 'simkl'
+        if os.getenv('WATCHLO_API_TOKEN'):
+            return 'watchlo'
         return 'none'
 
     user_data = _get_user_data(user_id)
@@ -86,7 +89,7 @@ def is_tracking_env_controlled():
 
 
 def set_tracking_provider(provider, user_id=None):
-    """Select the sole active tracker without deleting either provider's token."""
+    """Select the sole active tracker without deleting any provider's token."""
     provider = _normalize_provider(provider)
     user_id = user_id or get_current_user_id()
 
@@ -120,6 +123,9 @@ def is_tracking_enabled(user_id=None):
     if provider == 'simkl':
         from utils.simkl_service import get_user_simkl_token, get_simkl_client_id
         return bool(get_simkl_client_id() and get_user_simkl_token(user_id))
+    if provider == 'watchlo':
+        from utils.watchlo_service import get_user_watchlo_token
+        return bool(get_user_watchlo_token(user_id))
     return False
 
 
@@ -134,6 +140,7 @@ def get_tracking_status(user_id=None):
         get_user_simkl_token,
         is_simkl_env_controlled,
     )
+    from utils.watchlo_service import get_user_watchlo_token, is_watchlo_env_controlled
 
     trakt_connected = bool(get_user_trakt_tokens(user_id))
     simkl_connected = bool(get_user_simkl_token(user_id))
@@ -153,6 +160,11 @@ def get_tracking_status(user_id=None):
                 'configured': bool(get_simkl_client_id()),
                 'env_controlled': is_simkl_env_controlled(),
             },
+            'watchlo': {
+                'connected': bool(get_user_watchlo_token(user_id)),
+                'configured': True,
+                'env_controlled': is_watchlo_env_controlled(),
+            },
         },
     }
 
@@ -166,6 +178,9 @@ def get_local_watched_movies(user_id=None):
     if provider == 'simkl':
         from utils.simkl_service import get_local_watched_movies as get_simkl_watched
         return get_simkl_watched(user_id)
+    if provider == 'watchlo':
+        from utils.watchlo_service import get_local_watched_movies as get_watchlo_watched
+        return get_watchlo_watched(user_id)
     return []
 
 
@@ -178,6 +193,9 @@ def sync_watched_status(user_id=None, force=False):
     if provider == 'simkl':
         from utils.simkl_service import sync_watched_status as sync_simkl_watched
         return sync_simkl_watched(user_id, force=force)
+    if provider == 'watchlo':
+        from utils.watchlo_service import sync_watched_status as sync_watchlo_watched
+        return sync_watchlo_watched(user_id)
     return []
 
 
@@ -223,6 +241,9 @@ def get_tracking_url(tmdb_id, trakt_url=None, user_id=None):
     provider = get_tracking_provider(user_id)
     if provider == 'trakt':
         return trakt_url
+    if provider == 'watchlo':
+        # Watchlo pages use its own IDs, so this route looks the movie up when it is opened.
+        return f'/watchlo/movie/{tmdb_id}' if tmdb_id else None
     if provider != 'simkl':
         return None
 

@@ -153,6 +153,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const watchButton = document.createElement('button');
         watchButton.className = 'watch-button';
         watchButton.textContent = 'Watch';
+        watchButton.setAttribute('aria-label', 'Watch ' + movie.title);
         watchButton.onclick = (e) => {
             e.stopPropagation();
             showClients(movie);
@@ -194,11 +195,14 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!firstCard) return;
 
         movieGrid.style.paddingTop = '';
-        const columns = getComputedStyle(movieGrid).gridTemplateColumns.split(' ').length;
-        const gap = parseFloat(getComputedStyle(movieGrid).rowGap) || 20;
+        const gridStyle = getComputedStyle(movieGrid);
+        const columns = gridStyle.gridTemplateColumns.split(' ').length;
+        const gap = parseFloat(gridStyle.rowGap) || 20;
         const cardHeight = firstCard.getBoundingClientRect().height;
-        const gridTop = movieGrid.getBoundingClientRect().top;
-        const availableHeight = (window.visualViewport?.height ?? window.innerHeight) - gridTop;
+        const gridTop = movieGrid.getBoundingClientRect().top + window.scrollY;
+        const bottom = parseFloat(getComputedStyle(movieGrid.parentElement).paddingBottom);
+        const availableHeight = (window.visualViewport?.height ?? window.innerHeight) -
+            gridTop - bottom - parseFloat(gridStyle.paddingTop);
         const rows = Math.max(1, Math.floor((availableHeight + gap) / (cardHeight + gap)));
 
         const usedHeight = rows * cardHeight + (rows - 1) * gap;
@@ -233,9 +237,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
         currentPool = [...sourceMovies].sort(() => 0.5 - Math.random());
 
-        currentPool.slice(0, 40).forEach(movie => {
-            movieGrid.appendChild(createMovieCard(movie));
-        });
+        // Measure the first poster before fetching images for off-screen rows.
+        if (currentPool.length) movieGrid.appendChild(createMovieCard(currentPool[0]));
 
         requestAnimationFrame(trimToFit);
     };
@@ -261,8 +264,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 clientElement.textContent = client.title;
                 clientElement.dataset.id = client.id;
                 clientElement.onclick = () => {
-                    playMovie(movie.id, client.id);
-                    closeClientPrompt();
+                    playOnClient(client, () => playMovie(movie.id, client.id));
                 };
                 clientList.appendChild(clientElement);
             });
@@ -289,7 +291,13 @@ document.addEventListener('DOMContentLoaded', () => {
     window.closeClientPrompt = closeClientPrompt;
 
     const playMovie = async (movieId, clientId) => {
-        await fetch(`/play_movie/${clientId}?movie_id=${movieId}`);
+        try {
+            const response = await fetch(`/play_movie/${clientId}?movie_id=${movieId}`);
+            const data = await response.json();
+            if (data.status !== 'playing') throw new Error(data.error || 'Failed to start playback');
+        } catch (error) {
+            alert(`Failed to play movie: ${error.message}`);
+        }
     };
 
     genreFilter.addEventListener('change', filterMovies);
@@ -311,11 +319,17 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    let resizeTimer;
-    window.addEventListener('resize', () => {
-        clearTimeout(resizeTimer);
-        resizeTimer = setTimeout(() => requestAnimationFrame(trimToFit), 150);
-    });
+    let frame;
+    const resize = () => {
+        if (frame) return;
+        frame = requestAnimationFrame(() => {
+            frame = null;
+            trimToFit();
+        });
+    };
+    window.addEventListener('resize', resize);
+    window.visualViewport?.addEventListener('resize', resize);
+    new ResizeObserver(resize).observe(document.querySelector('.filters'));
 
     fetchMovies();
 });

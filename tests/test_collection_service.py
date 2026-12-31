@@ -2,9 +2,11 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
+from flask import Flask
 from utils.collection_service import CollectionService
+from utils.tmdb_service import TMDBService, tmdb_service
 
 
 class FakeCacheManager:
@@ -123,6 +125,117 @@ class CollectionStatusTests(unittest.TestCase):
         self.assertEqual(result['tracking_provider_label'], 'Simkl')
         all_movies_mock.assert_called_once_with()
         request_mock.assert_called_once_with(3)
+
+
+class CollectionRefreshTests(unittest.TestCase):
+    def test_scheduled_refresh_leaves_snapshot_available_and_preserves_pending_requests(self):
+        app = Flask(__name__)
+        service = CollectionService()
+        original = {'library_cache_scope': 'all', 'tracking_provider_in_cache': 'simkl',
+                    'collections': [{'id': 42, 'movies': [{'id': 3}]}]}
+        with tempfile.TemporaryDirectory() as folder:
+            path = str(Path(folder) / 'collections.json')
+            service._write_cache(path, original)
+
+            def collect(library, user_id, previous, progress):
+                self.assertEqual(previous, original)
+                progress(0, 'movies', 4, 1000)
+                self.assertEqual(service.refresh_status()['completed'], 4)
+                progress(35, 'movies', 500, 1000)
+                self.assertEqual(service.refresh_status()['progress'], 35)
+                self.assertEqual(service.current_snapshot(None, 'plex', 'simkl'), original)
+                self.assertIsNone(service.current_snapshot(None, 'plex', 'trakt'))
+                service.mark_movie_requested(3)
+                return previous
+
+            with patch.object(service, '_get_cache_path', return_value=path), \
+                    patch.object(service, '_load_library', return_value={}), \
+                    patch.object(service, '_collect', side_effect=collect):
+                service.update_collections_cache(app, 'plex')
+                self.assertIsNone(service.refresh_status())
+                current = service.current_snapshot(None, 'plex', 'simkl')
+                self.assertTrue(current['collections'][0]['movies'][0]['is_requested'])
+
+    def test_only_one_queued_job_per_viewer_and_server(self):
+        app, socket = Flask(__name__), Mock()
+        service = CollectionService(socketio=socket)
+        with tempfile.TemporaryDirectory() as folder:
+            def path(user=None, service_name=None):
+                return str(Path(folder) / f'{user["internal_username"]}-{service_name}.json')
+            viewer = {'internal_username': 'one'}
+            other = {'internal_username': 'two'}
+            with patch.object(service, '_get_cache_path', side_effect=path), \
+                    patch.object(service, '_load_library', return_value={'1': False}), \
+                    patch('utils.collection_service.get_tracking_provider', return_value='none'), \
+                    patch('utils.collection_service.is_tracking_enabled', return_value=False), \
+                    patch.object(service, 'get_movie_collection', return_value=None):
+                for expected in [True, False]:
+                    self.assertIs(service.build_collections_cache(
+                        app, 'plex', user=viewer, sid='one', background=True), expected)
+                socket.start_background_task.assert_called_once()
+                self.assertEqual(service.refresh_status(viewer, 'plex')['phase'], 'preparing')
+                self.assertIsNone(service.refresh_status(other, 'plex'))
+                self.assertIsNone(service.refresh_status(viewer, 'emby'))
+                run, *args = socket.start_background_task.call_args.args
+                run(*args)
+                self.assertIsNone(service.refresh_status(viewer, 'plex'))
+                self.assertEqual(service.current_snapshot(viewer, 'plex', 'none')['collections'], [])
+                events = [call.args[1] for call in socket.emit.call_args_list
+                          if call.args[0] == 'collections_cache_progress']
+                self.assertEqual(events[-1]['progress'], 100)
+                self.assertTrue(all(event['service'] == 'plex' for event in events))
+
+    def test_task_creation_failure_releases_slot(self):
+        service = CollectionService(socketio=Mock())
+        service.socketio.start_background_task.side_effect = RuntimeError('No worker')
+        with patch.object(service, '_get_cache_path', return_value='unused.json'):
+            with self.assertRaisesRegex(RuntimeError, 'No worker'):
+                service.build_collections_cache(Flask(__name__), 'plex', background=True)
+            self.assertFalse(service.is_cache_building())
+
+    def test_legacy_or_incomplete_caches_respect_provider_and_plex_scope(self):
+        service = CollectionService()
+        legacy = {'collections': [], 'trakt_enabled_in_cache': True}
+        with patch.object(service, 'get_collections_from_cache', return_value=legacy):
+            self.assertIsNone(service.current_snapshot(None, 'plex', 'trakt'))
+            self.assertEqual(service.current_snapshot(None, 'emby', 'trakt'), legacy)
+            self.assertIsNone(service.current_snapshot(None, 'emby', 'simkl'))
+            legacy['library_cache_scope'] = 'all'
+            self.assertEqual(service.current_snapshot(None, 'plex', 'trakt'), legacy)
+
+    def test_only_successful_movie_memberships_are_cached(self):
+        tmdb = TMDBService()
+        with patch.object(tmdb, '_make_request', side_effect=[
+                None, {'belongs_to_collection': None}, {'belongs_to_collection': {'id': 42}},
+        ]) as lookup:
+            self.assertIsNone(tmdb.get_collection_membership('1'))
+            self.assertIs(tmdb.get_collection_membership('1'), False)
+            self.assertIs(tmdb.get_collection_membership('1'), False)
+            self.assertEqual(tmdb.get_collection_membership('2'), 42)
+            self.assertEqual(tmdb.get_collection_membership('2'), 42)
+            self.assertEqual(lookup.call_count, 3)
+            self.assertTrue(all('params' not in call.kwargs for call in lookup.call_args_list))
+
+    def test_outage_does_not_replace_cache_and_manual_retry_recovers(self):
+        app = Flask(__name__)
+        service = CollectionService()
+        original = {'collections': [{'id': 9, 'name': 'Original', 'movies': [{'id': 1}]}]}
+        with tempfile.TemporaryDirectory() as folder:
+            path = str(Path(folder) / 'collections.json')
+            service._write_cache(path, original)
+            with patch.object(service, '_get_cache_path', return_value=path), \
+                    patch.object(service, '_load_library', return_value={'1': False}), \
+                    patch('utils.collection_service.get_tracking_provider', return_value='none'), \
+                    patch('utils.collection_service.is_tracking_enabled', return_value=False), \
+                    patch.object(tmdb_service, 'get_collection_membership', side_effect=[None, False]):
+                with self.assertRaises(RuntimeError):
+                    service.build_collections_cache(app, 'plex', tracking_user_id='viewer')
+                self.assertEqual(service.get_collections_from_cache(path=path), original)
+                self.assertTrue(service.recent_failure())
+                self.assertFalse(service.is_cache_building())
+                service.build_collections_cache(app, 'plex', tracking_user_id='viewer')
+                self.assertFalse(service.recent_failure())
+                self.assertEqual(service.get_collections_from_cache(path=path)['collections'], [])
 
 
 if __name__ == '__main__':

@@ -1,0 +1,203 @@
+.cinema-login {
+    --primary-color: var(--gold);
+    --primary-light: var(--bright);
+    --primary-dark: #f0ad2d;
+    --text-color: var(--text);
+    --text-light: #b7bac4;
+    --card-background: var(--panel);
+    --dropdown-background: #24252b;
+    --input-background: #1d1e23;
+    --border-color: rgb(255 255 255 / 17%);
+    --access-left: max(24px, var(--safe-left, 0px) + 16px);
+    --access-right: max(24px, var(--safe-right, 0px) + 16px);
+    --access-top: max(36px, var(--safe-top, 0px) + 12px);
+    --access-bottom: max(36px, var(--safe-bottom, 0px) + 12px);
+    font: 480 16px/1.45 var(--font);
+    color: var(--text);
+    background-color: var(--ink);
+    min-height: 100svh;
+    justify-content: flex-start;
+    padding: var(--access-top) var(--access-right) var(--access-bottom) var(--access-left);
+}
+.cinema-login::before, .cinema-login:not(.has-backdrop)::after {
+    content: "";
+    position: fixed;
+    pointer-events: none;
+    inset: 0;
+    z-index: -1;
+}
+.cinema-login:not(.has-backdrop)::after {
+    background: url(/static/images/projector.webp) center right / cover no-repeat;
+    z-index: -2;
+}
+.cinema-login.has-backdrop #backdrop-container { z-index: -2; }
+.cinema-login::before {
+    background: linear-gradient(90deg, #0d0e11 1%, rgb(13 14 17 / 94%) 31%, rgb(13 14 17 / 63%) 49%, transparent 90%),
+        linear-gradient(0deg, #0d0e1188, transparent 70%);
+}
+.cinema-login .login-container {
+    width: min(390px, 100%);
+    max-width: none;
+    padding: 0;
+    margin: auto auto auto clamp(24px, 10vw - 24px, 236px);
+}
+.cinema-login .login-card, .cinema-login.has-backdrop .login-card {
+    padding: 0;
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    overflow: visible;
+}
+.cinema-login .logo-section { align-items: flex-start; text-align: left; margin-bottom: 28px; }
+.cinema-login .brand {
+    display: inline-flex; align-items: center; gap: 10px;
+    color: var(--text); font: 800 21px/1 var(--font);
+    letter-spacing: -.04em; text-decoration: none;
+    margin-bottom: clamp(32px, 6vh, 68px);
+}
+.cinema-login .brand img { width: 84px; height: 84px; margin: -8px 0 -8px -8px; }
+.cinema-login .brand strong { font-weight: inherit; color: var(--gold); }
+.cinema-login .logo-section h1 {
+    font: 760 clamp(39px, 5vw, 52px)/1.07 var(--font);
+    color: var(--text); letter-spacing: -.05em; margin: 0; text-wrap: balance;
+}
+.cinema-login .setup-description { margin: -12px 0 24px; text-align: left; }
+.cinema-login :is(input, button) { font-family: var(--font); }
+.cinema-login .form-group label { font-size: 14px; font-weight: 650; color: var(--text); margin-bottom: 8px; }
+.cinema-login .input-with-icon input { min-height: 49px; font-size: 16px; padding-left: 44px; border-radius: 10px; }
+.cinema-login input[autocomplete$="password"] { padding-right: 50px; }
+.cinema-login .password-visibility {
+    position: absolute; right: 3px; top: 50%; transform: translateY(-50%);
+    color: var(--text-light); font-size: 16px; width: 44px; height: 44px;
+    background: transparent; border: 0; border-radius: 9px; cursor: pointer;
+}
+.cinema-login .password-visibility:hover { color: var(--gold); }
+.cinema-login :is(.dropdown-toggle, .login-button, .dropdown-item) { min-height: 49px; border-radius: 10px; }
+.cinema-login .dropdown-toggle { padding-inline: 16px; font-weight: 600; }
+.cinema-login .dropdown-menu { border-radius: 12px; padding: 5px; }
+.cinema-login .dropdown-item { padding: 12px; text-align: left; }
+.cinema-login .login-button { margin-top: 6px; color: #221909; }
+.cinema-login .passkey-button { background: var(--input-background); color: var(--text); }
+.cinema-login .passkey-button:hover { background: var(--dropdown-background); }
+.cinema-login .form-hint { margin: -4px 0 0; text-align: left; font-size: 13px; }
+.cinema-login .login-form { gap: 18px; }
+.cinema-login .separator { margin: 16px 0 0; }
+.cinema-login :is(a,button):focus-visible { outline: 3px solid var(--gold); outline-offset: 3px; }
+.cinema-login .error-message { background: #482331; color: #ffd2da; border-radius: 10px; }
+.cinema-login .modal {
+    top: var(--visual-top, 0px);
+    height: var(--visual-height, 100dvh);
+    padding: calc(var(--safe-top, 0px) + 8px) var(--access-right) calc(var(--safe-bottom, 0px) + 8px) var(--access-left);
+}
+.cinema-login .modal-content {
+    width: 100%; max-height: 100%; overflow-y: auto; overscroll-behavior: contain;
+    border: 1px solid var(--line); border-radius: 18px; overflow-wrap: anywhere;
+}
+.cinema-login .form-buttons button { min-height: 44px; flex: 1; padding-inline: 8px; border-radius: 9px; font-size: 15px; }
+.cinema-login .login-form, .cinema-login .form-group, .cinema-login .login-card > * { min-width: 0; }
+.cinema-login :is(input, button) { scroll-margin-block: 16px; }
+.cinema-login .error-message { overflow-wrap: anywhere; }
+.cinema-login .dropdown-item:focus-visible { outline-offset: -3px; }
+@media (max-width: 860px) {
+    .cinema-login .login-container { margin-inline: auto; }
+    .cinema-login::before { background: rgb(10 11 14 / 82%); }
+}
+@media (max-width: 520px) {
+    .cinema-login::before { background: linear-gradient(180deg, #0d0e1166, #0d0e11 38%); }
+    .cinema-login:not(.has-backdrop)::after { background-position: 76% top; background-size: auto 48svh; }
+    .cinema-login .brand { margin-bottom: clamp(44px, 10vh, 110px); }
+    .cinema-login .dropdown-toggle { font-size: 15px; }
+}
+/* The cover display keeps the primary action above the home indicator.
+   The controls remain in document flow if large text needs more room. */
+@media (max-height: 680px) {
+    .cinema-login {
+        --access-top: max(14px, var(--safe-top, 0px) + 8px);
+        --access-bottom: max(14px, var(--safe-bottom, 0px) + 8px);
+    }
+    .cinema-login .brand { margin-bottom: 22px; }
+    .cinema-login .brand img { width: 56px; height: 56px; margin: -10px 0 -10px -4px; }
+    .cinema-login .logo-section { margin-bottom: 18px; }
+    .cinema-login .logo-section h1 { font-size: 34px; }
+    .cinema-login .setup-description { margin: -4px 0 16px; }
+    .cinema-login .login-form { gap: 12px; }
+    .cinema-login .form-group label { margin-bottom: 5px; }
+}
+
+/* A wide, short window can keep the server selector beside the local form.
+   The same layout uses the two reported segments in book mode. */
+@media (min-width: 560px) and (max-width: 1024px) and (orientation: landscape) {
+    :is([data-standalone], [data-duo="book"]) .cinema-login::before { background: linear-gradient(90deg, #0d0e11 1%, rgb(13 14 17 / 88%) 45%, rgb(13 14 17 / 68%)); }
+    :is([data-standalone], [data-duo="book"]):not([data-duo="tabletop"]) .cinema-login .login-container {
+        width: min(100%, 900px); margin-inline: auto;
+    }
+    :is([data-standalone], [data-duo="book"]):not([data-duo="tabletop"]) .cinema-login .login-card {
+        display: grid; max-width: none; align-items: center;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        column-gap: clamp(24px, 6vw, 72px);
+    }
+    :is([data-standalone], [data-duo="book"]) .cinema-login .separator { display: none; }
+    .cinema-login .login-card .logo-section { align-self: end; }
+    .cinema-login .login-card:not(:has(.services-login-section,.setup-description)) .logo-section { align-self: center; }
+    .cinema-login .login-card :is(.services-login-section,.setup-description) {
+        grid-area: 2 / 1; align-self: start;
+    }
+    .cinema-login .login-card > :is(#login-form-container,.login-form) { grid-area: 1 / 2 / 3; }
+    .cinema-login .dropdown-toggle { gap: 8px; font-size: 15px; }
+    .cinema-login .brand { font-size: clamp(17px, 3.2vw, 21px); }
+}
+@media (min-width: 560px) and (max-width: 719px) and (orientation: landscape) {
+    .cinema-login .dropdown-toggle { padding-inline: 12px; font-size: 14px; }
+}
+/* Side insets differ on an open screen. Keep the gap between the columns over its center. */
+@media (min-width: 720px) and (max-width: 1024px) and (orientation: landscape) {
+    [data-standalone]:not([data-duo]) .cinema-login { padding-inline: max(var(--access-left), var(--access-right)); }
+}
+@media (max-height: 500px) {
+    .cinema-login .brand { margin-bottom: 15px; }
+    .cinema-login .login-form { gap: 9px; }
+    .cinema-login .login-button, .cinema-login .input-with-icon input { min-height: 44px; }
+    .cinema-login .login-button { margin-top: 0; }
+    .cinema-login .modal-content { padding: 14px 18px; }
+    .cinema-login .modal .form-group, .cinema-login .modal h2 { margin-bottom: 10px; }
+    .cinema-login .modal h2 { font-size: 20px; }
+    .cinema-login .form-buttons { margin-top: 12px; }
+}
+[data-duo="book"] .cinema-login .login-container { width: 100%; margin-inline: auto; }
+[data-duo="book"] .cinema-login .login-container .login-card {
+    max-width: none; display: grid; align-items: center;
+    grid-template-columns: minmax(0, calc(var(--duo-start) - var(--access-left))) minmax(0, 1fr);
+    column-gap: var(--duo-gap);
+}
+[data-duo="book"] .cinema-login .modal { padding-left: var(--duo-end); }
+
+/* On a horizontal fold, keep the page identity and provider choices up
+   top. The editable fields scroll independently on the lower display. */
+[data-duo="tabletop"] .cinema-login .login-card {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto var(--duo-gap)
+        minmax(0, var(--room-below-fold));
+    --room-below-fold: calc(100dvh - var(--duo-end) - var(--access-bottom));
+    height: calc(100dvh - var(--access-top) - var(--access-bottom));
+}
+[data-duo="tabletop"] .cinema-login .login-card .logo-section { grid-row: 1; align-self: center; margin: 0; }
+[data-duo="tabletop"] .cinema-login .brand { margin-bottom: 18px; }
+[data-duo="tabletop"] .cinema-login .dropdown-menu { top: auto; bottom: calc(100% + 6px); }
+[data-duo="tabletop"] .cinema-login .login-card > :is(#login-form-container,.login-form) {
+    grid-area: 4 / 1; padding: 12px 6px 6px; margin-inline: -6px;
+    overflow-y: auto; overscroll-behavior: contain; scroll-padding-block: 12px;
+}
+[data-duo="tabletop"] .cinema-login .modal {
+    padding-bottom: max(0px, var(--visual-height, 100dvh) - var(--duo-start));
+}
+[data-duo="tabletop"][data-keyboard] .cinema-login .login-card {
+    grid-template-rows: minmax(0, 1fr);
+    height: calc(min(var(--visual-height), var(--duo-start)) - var(--access-top));
+}
+[data-duo="tabletop"][data-keyboard] .cinema-login .login-card > :is(.services-login-section,.setup-description,.logo-section) { display: none; }
+[data-duo="tabletop"][data-keyboard] .cinema-login .login-card > :is(#login-form-container,.login-form) { grid-row: 1; }
+@media (prefers-reduced-motion: reduce) {
+    .cinema-login * { transition: none; animation: none; }
+}

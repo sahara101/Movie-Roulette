@@ -1,0 +1,12 @@
+<script>
+    window.roulette = {{ {
+        'service': library_service, 'scope': library_scope, 'servers': library_services | default([]),
+        'widget': homepage_mode, 'auto': load_movie_on_start, 'logos': enable_movie_logos,
+        'links': use_links, 'filters': use_filter, 'watch': use_watch_button,
+        'next': use_next_button, 'truncate': mobile_truncation,
+        'together': plex_watch_together, 'nowWatching': show_now_watching_card,
+        'wheel': show_pick_wheel and not homepage_mode, 'wheelSound': pick_wheel_sound,
+        'tracking': tracking_provider if tracking_enabled else 'none',
+        'canConfigure': can_configure and not settings_disabled
+    } | tojson }};
+</script>

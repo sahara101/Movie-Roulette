@@ -1,11 +1,36 @@
 import os
 import logging
 import requests
-import json
-from functools import lru_cache
+from functools import lru_cache, wraps
 from utils.settings import settings
 
 logger = logging.getLogger(__name__)
+
+
+def cache_success(maxsize):
+    """Cache valid data without making a temporary provider outage permanent."""
+    def decorate(fn):
+        class Unavailable(Exception):
+            pass
+
+        @lru_cache(maxsize=maxsize)
+        def cached(*args, **kwargs):
+            result = fn(*args, **kwargs)
+            if result is None or result == [] or result == {}:
+                raise Unavailable(result)
+            return result
+
+        @wraps(fn)
+        def lookup(*args, **kwargs):
+            try:
+                return cached(*args, **kwargs)
+            except Unavailable as missing:
+                return missing.args[0]
+
+        lookup.cache_clear = cached.cache_clear
+        return lookup
+    return decorate
+
 
 class TMDBService:
     """Centralized service for TMDB API operations"""
@@ -24,11 +49,19 @@ class TMDBService:
     def _clear_caches(self):
         """Clear all cached data"""
         self.get_api_key.cache_clear()
+        self.get_feature.cache_clear()
+        self.get_person_details_with_credits.cache_clear()
+        self.get_person_details_with_external_ids.cache_clear()
+        self.get_person_movies.cache_clear()
+        self.get_movie_cast.cache_clear()
+        self.get_movie_logo_url.cache_clear()
+        self.get_popular_movies.cache_clear()
         self.search_person.cache_clear()
         self.get_person_details.cache_clear()
         self.get_movie_details.cache_clear()
+        self.get_collection_membership.cache_clear()
         self.get_movie_credits.cache_clear()
-        self.get_configuration.cache_clear() 
+        self.get_configuration.cache_clear()
         if hasattr(self, 'get_collection_details'):
             self.get_collection_details.cache_clear()
         if hasattr(self, 'get_movie_collection_info'):
@@ -38,7 +71,7 @@ class TMDBService:
         """Public method to clear all caches"""
         self._clear_caches()
 
-    @lru_cache(maxsize=1)
+    @cache_success(maxsize=1)
     def get_api_key(self):
         """Get the TMDB API key with priority:
         1. Environment variable
@@ -58,7 +91,7 @@ class TMDBService:
         logger.debug("Using built-in TMDB API key")
         return self.DEFAULT_API_KEY
 
-    @lru_cache(maxsize=100)
+    @cache_success(maxsize=100)
     def get_movie_cast(self, tmdb_id):
         """Get the correct cast for a movie using its TMDB ID"""
         try:
@@ -78,7 +111,7 @@ class TMDBService:
         logger.debug(f"Getting external IDs for person ID: {person_id}")
         return self._make_request(f"person/{person_id}/external_ids")
 
-    @lru_cache(maxsize=100)
+    @cache_success(maxsize=100)
     def get_person_details_with_external_ids(self, person_id):
         """Get detailed information about a person including IMDb ID"""
         logger.debug(f"Getting person details with external IDs for ID: {person_id}")
@@ -112,26 +145,29 @@ class TMDBService:
 
         return tmdb_url, imdb_url
 
-    def _make_request(self, endpoint, params=None):
+    def _make_request(self, endpoint, params=None, *, missing=None):
         """Make a request to TMDB API with proper error handling"""
-        if params is None:
-            params = {}
-
-        params['api_key'] = self.get_api_key()
-        url = f"{self.BASE_URL}/{endpoint}"
-
+        params = dict(params or {}, api_key=self.get_api_key())
         try:
-            response = requests.get(url, params=params)
+            response = requests.get(f"{self.BASE_URL}/{endpoint}", params=params, timeout=(3.05, 8))
+            if missing is not None and response.status_code == 404:
+                return missing
             response.raise_for_status()
             return response.json()
-        except requests.exceptions.HTTPError as e:
-            logger.error(f"HTTP error making TMDB request to {endpoint}: {e}")
-            return None
-        except Exception as e:
-            logger.error(f"Error making TMDB request to {endpoint}: {e}")
+        except (requests.RequestException, ValueError) as error:
+            # The full URL in a requests exception contains credentials.
+            logger.warning("TMDb %s failed (%s)", endpoint, type(error).__name__)
             return None
 
-    @lru_cache(maxsize=100)
+    @cache_success(maxsize=80)
+    def get_feature(self, movie_id):
+        """One metadata request for the detail view. No YouTube scraping per spin."""
+        return self._make_request(f"movie/{movie_id}", {
+            "append_to_response": "credits,videos,images,release_dates",
+            "include_image_language": "en,null",
+        })
+
+    @cache_success(maxsize=100)
     def search_person(self, name):
         """Search for a person by name"""
         logger.debug(f"Searching for person: {name}")
@@ -140,46 +176,29 @@ class TMDBService:
             return data['results'][0]
         return None
 
-    @lru_cache(maxsize=100)
+    @cache_success(maxsize=100)
     def get_person_details_with_credits(self, person_id):
         """Get person details and credits in one call"""
-        try:
-            person_url = f"{self.BASE_URL}/person/{person_id}"
-            credits_url = f"{self.BASE_URL}/person/{person_id}/combined_credits"
-            params = {'api_key': self.get_api_key()}
-
-            person_response = requests.get(person_url, params=params)
-            person_response.raise_for_status()
-            person_data = person_response.json()
-            logger.debug(f"TMDb person response for ID {person_id}: {json.dumps(person_data, indent=2)}")
-
-            credits_response = requests.get(credits_url, params=params)
-            credits_response.raise_for_status()
-            credits_data = credits_response.json()
-            logger.debug(f"TMDb credits response for ID {person_id}: {json.dumps(credits_data, indent=2)}")
-
-            person_data['credits'] = credits_data
-            return person_data
-        except requests.RequestException as e:
-            logger.error(f"Error fetching person details for ID {person_id}: {str(e)}")
-            if hasattr(e.response, 'text'):
-                logger.error(f"Response content: {e.response.text}")
+        data = self._make_request(f"person/{person_id}", {"append_to_response": "combined_credits"})
+        if not data:
             return None
+        data["credits"] = data.pop("combined_credits", {})
+        return data
 
-    @lru_cache(maxsize=100)
+    @cache_success(maxsize=100)
     def get_person_details(self, person_id):
         """Get detailed information about a person"""
         logger.debug(f"Getting person details for ID: {person_id}")
         return self._make_request(f"person/{person_id}")
 
-    @lru_cache(maxsize=100)
+    @cache_success(maxsize=100)
     def get_movie_details(self, movie_id):
         """Get detailed information about a movie"""
         logger.debug(f"Getting movie details for ID: {movie_id}")
         params = {'append_to_response': 'images'}
         return self._make_request(f"movie/{movie_id}", params=params)
 
-    @lru_cache(maxsize=100)
+    @cache_success(maxsize=100)
     def get_movie_credits(self, movie_id):
         """Get cast and crew information for a movie"""
         logger.debug(f"Getting movie credits for ID: {movie_id}")
@@ -193,7 +212,7 @@ class TMDBService:
             logger.error(f"Error getting movie credits: {e}")
             return None
 
-    @lru_cache(maxsize=1)
+    @cache_success(maxsize=1)
     def get_configuration(self):
         """Fetch and cache the TMDB API configuration"""
         logger.debug("Fetching TMDB API configuration")
@@ -226,7 +245,7 @@ class TMDBService:
 
         return f"{base_url}{image_size}{image_path}"
 
-    @lru_cache(maxsize=10)
+    @cache_success(maxsize=10)
     def get_popular_movies(self, page=1):
         """Get a list of popular movies from TMDB."""
         logger.debug(f"Fetching popular movies, page {page}")
@@ -235,7 +254,7 @@ class TMDBService:
             return data['results']
         return []
 
-    @lru_cache(maxsize=100)
+    @cache_success(maxsize=100)
     def get_movie_logo_url(self, movie_id):
         """Get the best available movie logo URL (preferring English or no language)"""
         logger.debug(f"Getting movie logo for ID: {movie_id}")
@@ -279,7 +298,7 @@ class TMDBService:
             logger.warning(f"Selected logo has no file_path for movie ID: {movie_id}")
             return None
 
-    @lru_cache(maxsize=100)
+    @cache_success(maxsize=100)
     def get_person_movies(self, person_id):
         """Get complete filmography for a person"""
         try:
@@ -327,14 +346,17 @@ class TMDBService:
         imdb_id = movie.get('imdb_id')
         imdb_url = f"https://www.imdb.com/title/{imdb_id}" if imdb_id else None
 
+        client_id = os.getenv('TRAKT_CLIENT_ID') or settings.get('trakt', {}).get('client_id')
+        if not client_id:
+            return tmdb_url, None, imdb_url
         try:
             trakt_api_url = f"https://api.trakt.tv/search/tmdb/{movie_id}?type=movie"
             headers = {
                 'Content-Type': 'application/json',
                 'trakt-api-version': '2',
-                'trakt-api-key': os.getenv('TRAKT_CLIENT_ID', '')
+                'trakt-api-key': client_id
             }
-            response = requests.get(trakt_api_url, headers=headers)
+            response = requests.get(trakt_api_url, headers=headers, timeout=(3.05, 8))
             if response.ok:
                 data = response.json()
                 if data:
@@ -346,13 +368,25 @@ class TMDBService:
 
         return tmdb_url, None, imdb_url
 
-    @lru_cache(maxsize=100)
+    @cache_success(maxsize=16384)
+    def get_collection_membership(self, movie_id):
+        """Cache the franchise ID or False for a standalone title, never an outage.
+
+        A library scan can touch thousands of titles. It doesn't need the images
+        that the regular movie details request downloads and stores in memory.
+        """
+        movie = self._make_request(f"movie/{movie_id}", missing={})
+        if not isinstance(movie, dict):
+            return None
+        return (movie.get("belongs_to_collection") or {}).get("id") or False
+
+    @cache_success(maxsize=100)
     def get_collection_details(self, collection_id):
         """Get detailed information about a movie collection by ID"""
         logger.debug(f"Getting collection details for ID: {collection_id}")
         return self._make_request(f"collection/{collection_id}")
 
-    @lru_cache(maxsize=100)
+    @cache_success(maxsize=100)
     def get_movie_collection_info(self, movie_id):
         """Check if a movie belongs to a collection and return collection info"""
         logger.debug(f"Checking if movie ID {movie_id} belongs to a collection")

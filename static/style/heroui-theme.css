@@ -67,11 +67,38 @@ body.heroui-theme.poster-page::before {
 
 /* --- Navigation --- */
 body.heroui-theme .main-nav {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 100;
+  box-sizing: border-box;
+  height: calc(60px + var(--safe-top, 0px));
+  padding: var(--safe-top, 0px) 20px 0;
   background: rgba(9, 9, 11, 0.85);
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
   border-bottom: 1px solid var(--border);
   box-shadow: none;
+}
+
+body.heroui-theme .nav-links {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  max-width: 1200px;
+  height: 100%;
+  margin: 0 auto;
+}
+
+body.heroui-theme .nav-link {
+  padding: 8px 16px;
+  border-radius: 8px;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+body.heroui-theme .nav-link:is(.media-menu, .user-menu) {
+  padding-block: 0;
 }
 
 body.heroui-theme .main-nav a,
@@ -1503,10 +1530,21 @@ body.heroui-theme .settings-container {
   padding: 0;
   display: grid;
   grid-template-rows: auto 1fr;
-  grid-template-columns: 192px 1fr;
+  grid-template-columns: 192px minmax(0, 1fr);
   overflow: hidden;
   min-height: 600px;
 }
+
+body.heroui-theme .settings-header :is(.back-button, .donate-button, #findSetting) {
+  box-sizing: border-box;
+  height: 44px;
+  padding: 8px 14px;
+  font-size: 0.9rem;
+  width: auto;
+}
+
+body.heroui-theme .settings-header .back-button { color: #221706; }
+body.heroui-theme .settings-content .setting-description { font-weight: 400; }
 
 body.heroui-theme .settings-header {
   grid-row: 1;
@@ -2853,27 +2891,10 @@ body.heroui-theme .md-link-btn:hover {
   }
 }
 
-@media screen and (orientation: landscape) and (max-height: 600px) {
-  body.heroui-theme:not(.in-iframe)::before {
-    content: "Please rotate your device to portrait mode";
-    position: fixed;
-    inset: 0;
-    background: #09090b;
-    z-index: 9999;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: #EAEAEC;
-    font-size: 1.2em;
-    padding: 20px;
-    text-align: center;
-    pointer-events: auto;
-  }
-}
 
 @media (max-width: 640px) {
   body.heroui-theme .settings-container {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto auto 1fr;
     overflow: visible;
     min-height: 100dvh;
@@ -2917,8 +2938,21 @@ body.heroui-theme .md-link-btn:hover {
   }
 
   body.heroui-theme .settings-header .header-controls {
+    display: grid;
+    grid-template-columns: 44px repeat(2, minmax(0, 1fr));
+    gap: 8px;
     width: 100%;
-    justify-content: space-between;
+  }
+
+  body.heroui-theme .settings-header :is(#findSetting, .back-button, .dropdown .donate-button) {
+    min-width: 0;
+    width: 100% !important;
+    padding: 0 4px;
+    gap: 6px;
+  }
+
+  body.heroui-theme .settings-header #findSetting :is(span, kbd) {
+    display: none;
   }
 
   body.heroui-theme .service-test-row {

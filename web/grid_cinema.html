@@ -1,0 +1,44 @@
+{% extends "_cinema.html" %}
+{% set page = 'library' %}
+{% block title %}Random grid · Movie Roulette{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/style/random-grid.css">{% endblock %}
+{% block main %}
+<section class="wrap random-picks" aria-labelledby="gridTitle" inert>
+    <div class="pane-options">
+        <div class="collections-intro">
+            <div>
+                <a class="text-btn grid-back" href="/library" aria-label="Back to Library" title="Back to Library"><i class="fa-solid fa-arrow-left"></i> <span>Library</span></a>
+                <h1 id="gridTitle">Random grid</h1>
+            </div>
+            <button type="button" class="action primary" id="shuffleGrid" aria-controls="randomGrid" aria-keyshortcuts="N">
+                <i class="fa-solid fa-shuffle"></i> Shuffle grid
+            </button>
+        </div>
+        <div class="grid-tools">
+            {% if use_filter %}
+            <button type="button" class="action compact" id="gridFilterButton" aria-haspopup="dialog">
+                <i class="fa-solid fa-sliders" aria-hidden="true"></i> Filters
+            </button>
+            <form id="gridFilters" aria-label="Filter random movies">
+                <select name="watch_status" aria-label="Watch status">
+                    <option value="unwatched">Unwatched</option>
+                    <option value="all">All movies</option>
+                    <option value="watched">Watched</option>
+                </select>
+                <select name="genres" aria-label="Filter by genre"><option value="">All genres</option></select>
+                <select name="years" aria-label="Filter by year"><option value="">All years</option></select>
+                <select name="pg_ratings" aria-label="Filter by rating"><option value="">All ratings</option></select>
+            </form>
+            {% endif %}
+            <div class="grid-summary">
+                <span id="gridCount" role="status" data-screen-label="Random grid">Choosing movies…</span>
+                {% if use_filter %}<button type="button" class="text-btn" id="resetGrid" hidden>Reset filters</button>{% endif %}
+            </div>
+        </div>
+    </div>
+    <div class="pane-results">
+        <div class="poster-grid" id="randomGrid"></div>
+        <div id="gridMessage" hidden></div>
+    </div>
+</section>
+{% endblock %}

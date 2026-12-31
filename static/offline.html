@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en" data-offline>
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="theme-color" content="#0e0f12">
+    <title>Connection lost · Movie Roulette</title>
+    <link rel="icon" href="/static/icons/favicon.ico?v=2" sizes="32x32">
+    <link rel="icon" href="/static/icons/icon-mark.svg?v=2" type="image/svg+xml">
+    <link rel="stylesheet" href="/static/style/appearance.css">
+    <link rel="stylesheet" href="/static/style/duo.css">
+    <script defer src="/static/js/duo.js"></script>
+    <style>
+        body {
+            min-height: 100svh;
+            display: grid;
+            place-items: center;
+            padding: calc(20px + var(--safe-top)) calc(22px + var(--safe-right))
+                     calc(20px + var(--safe-bottom)) calc(22px + var(--safe-left));
+        }
+        [data-duo="book"] body { width: var(--duo-start); }
+        [data-duo="tabletop"] body { min-height: var(--duo-start); }
+        main { max-width: 435px; }
+        h1 { font-size: clamp(36px, 6vw, 56px); line-height: 1.05; letter-spacing: -.05em; }
+        p { color: var(--soft); }
+        button { margin-top: 15px; background: var(--gold); border: 0; border-radius: 12px; color: #141414; padding: 14px 28px; font-weight: 750; }
+        @media (max-height: 465px) {
+            h1 { font-size: 32px; margin-block: 14px; }
+            button { margin-top: 0; }
+        }
+    </style>
+</head>
+<body>
+    <main>
+        <a href="/" class="brand"><img src="/static/icons/icon-mark.svg" alt="" width="34"><span>Movie <strong>Roulette</strong></span></a>
+        <h1 data-screen-label="Movie Roulette" data-screen-detail="Offline">Connection lost</h1>
+        <p>Check that you’re connected to the network and Movie Roulette is running.</p>
+        <button type="button" onclick="location.reload()">Try again</button>
+    </main>
+</body>
+</html>

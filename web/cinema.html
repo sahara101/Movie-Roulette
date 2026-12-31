@@ -1,0 +1,153 @@
+{% extends "_cinema.html" %}
+{% set page = 'discover' %}
+{% set together = plex_watch_together and library_service == 'plex' and use_filter and not homepage_mode %}
+{% block head %}{% if together %}<link rel="stylesheet" href="/static/style/watch-together.css">{% endif %}{% endblock %}
+{% block main %}
+{% if show_now_watching_card %}
+<aside id="now_watching_card" class="wrap now-playing" aria-label="Playback" hidden>
+    <img id="nw_backdrop" alt="" hidden>
+    <img id="nw_poster" alt="">
+    <div class="nw-info">
+        <p class="nw-status"><span class="nw-dot" aria-hidden="true"></span><span id="nw_label" aria-live="polite"></span><span id="nw_meta"><span id="nw_service"></span><span id="nw_user"></span></span></p>
+        <button id="nowPlayingDetails" type="button" disabled><span id="nw_title"></span></button>
+    </div>
+    <button class="action compact" type="button" id="nw_share_btn" aria-label="Share what you're watching">
+        <i class="fa-solid fa-arrow-up-from-bracket" aria-hidden="true"></i><span>Share</span>
+    </button>
+    <div class="nw-progress">
+        <progress id="nw_progress_fill" value="0" max="1" aria-label="Playback progress"></progress>
+        <span id="nw_pct"></span><span class="nw-remaining"><span id="nw_time_left"></span><span id="nw_ends"></span></span>
+    </div>
+</aside>
+<script defer src="/static/vendor/socket.io/socket.io.min.js"></script>
+<script defer src="/static/js/now-watching-share.js"></script>
+<script type="module" src="/static/js/cinema/now-watching.js"></script>
+{% endif %}
+<div id="artwork" class="artwork" aria-hidden="true"></div>
+<section class="welcome wrap" id="welcome" {% if load_movie_on_start or 'spin' in request.args or request.args.get('id') %}hidden{% endif %}>
+    <div class="welcome-copy">
+        <h1>What are we<br>watching <em>tonight?</em></h1>
+        <p id="welcomeCount">Let Movie Roulette pick something from your library.</p>
+    </div>
+    <div class="welcome-choices">
+        <form class="actions" action="/" method="get">
+            {% if library_scope %}<input type="hidden" name="scope" value="{{ library_scope }}">{% endif %}
+            <button type="submit" name="spin" value="1" id="btn_get_movie" class="action primary" data-spin><i class="fa-solid fa-shuffle"></i> Pick a movie</button>
+            {% if together %}
+            <button type="button" class="action" id="togetherButton" aria-haspopup="dialog" aria-controls="filterDialog"><i class="fa-solid fa-user-group" aria-hidden="true"></i> Watch together</button>
+            {% endif %}
+            {% if not homepage_mode and use_filter %}
+            <button type="button" class="action" data-filter id="filterButton" title="Filters (F)" aria-label="Filters" aria-keyshortcuts="F" aria-haspopup="dialog" aria-controls="filterDialog">
+                <i class="fa-solid fa-sliders" aria-hidden="true"></i><span class="filter-label">Filters</span><span id="filterCount" hidden></span>
+            </button>
+            {% endif %}
+        </form>
+        {% if not homepage_mode and use_filter %}
+        <div class="genre-quick" hidden>
+            <h2>Start with a genre</h2>
+            <div id="genreShortcuts" class="chip-line"></div>
+        </div>
+        {% endif %}
+    </div>
+</section>
+<section class="wrap feature" id="movieContent" aria-labelledby="title" hidden>
+    <div class="movie-poster" id="cover">
+        <div class="art-fallback" aria-hidden="true"><img src="/static/icons/icon-mark.svg" alt=""><span></span></div>
+        <img id="poster_img" alt="" fetchpriority="high">
+    </div>
+    <div class="movie-details">
+        <div class="movie-heading">
+            <h1 id="title" aria-live="polite"></h1>
+            {% if enable_movie_logos %}<img id="movie-logo-img" alt="" hidden>{% endif %}
+            <div class="facts" id="year_duration"></div>
+            <div class="genres" id="genres"></div>
+            {% if together %}
+            <button type="button" class="text-btn with-people" id="withPeople" aria-haspopup="dialog" aria-controls="filterDialog" hidden><i class="fa-solid fa-user-group" aria-hidden="true"></i><span></span></button>
+            {% endif %}
+        </div>
+        <div class="pick-info">
+            {% if not homepage_mode %}
+            <div class="collection-notice" aria-live="polite" aria-atomic="true">
+                <button type="button" class="collection-button collection-warning" id="collectionButton" aria-haspopup="dialog" hidden>
+                    <span class="warning-symbol" aria-hidden="true">!<span class="badge"></span></span>
+                    <span class="warning-copy">
+                        <span class="sr-only">Collection warning. </span>
+                        <strong></strong>
+                        <span class="warning-summary"></span>
+                    </span>
+                    <i class="fa-solid fa-chevron-right" aria-hidden="true"></i>
+                </button>
+            </div>
+            {% endif %}
+            <div class="synopsis">
+                <p id="description"></p>
+                <button type="button" class="text-btn" aria-expanded="false" aria-controls="description" id="moreDescription" hidden>Read more</button>
+            </div>
+            {% if not homepage_mode %}
+            <div class="actions hero-actions">
+                {% if use_watch_button %}<button class="action primary" id="btn_watch"><i class="fa-solid fa-play"></i> Watch</button>{% endif %}
+                <button type="button" id="previousPick" class="action square" aria-label="Previous pick" title="Previous pick (P)" aria-keyshortcuts="P" hidden><i class="fa-solid fa-backward-step" aria-hidden="true"></i></button>
+                {% if use_next_button %}<button class="action{% if not use_watch_button %} primary{% endif %}" id="btn_next_movie" data-spin aria-keyshortcuts="N"><i class="fa-solid fa-shuffle"></i> Shuffle</button>{% endif %}
+                {% if use_links %}<button class="action" id="trailer_link" aria-label="Trailer" title="Trailer (T)"><i class="fa-solid fa-film"></i><span>Trailer</span></button>{% endif %}
+                <button class="action square" id="saveButton" aria-label="Save movie" title="Save movie (S)" aria-pressed="false" aria-keyshortcuts="S"><i class="fa-regular fa-bookmark"></i></button>
+            </div>
+            <dl id="credits" class="credits"></dl>
+            <div class="feature-links">
+                <button type="button" id="collectionLink" class="text-btn" aria-haspopup="dialog" hidden><i class="fa-solid fa-layer-group"></i><span></span></button>
+                {% if use_links %}<div id="externalLinks" class="external-links"></div>{% endif %}
+            </div>
+            {% endif %}
+        </div>
+    </div>
+</section>
+{% if not homepage_mode %}
+<section class="wrap shelf" id="morePicks" hidden>
+    <div class="shelf-header">
+        <div>
+            <h2 id="shelfTitle">More picks</h2>
+            <span id="matchCount"></span>
+        </div>
+        <div class="shelf-actions">
+            <button class="icon-btn" data-scroll="-1" aria-label="Scroll left"><i class="fa-solid fa-chevron-left"></i></button>
+            <button class="icon-btn" data-scroll="1" aria-label="Scroll right"><i class="fa-solid fa-chevron-right"></i></button>
+        </div>
+    </div>
+    <div id="activeFilters" class="chip-line" hidden></div>
+    <div class="rail" id="suggestions"></div>
+</section>
+{% if use_filter %}
+<dialog class="panel filters" id="filterDialog" aria-labelledby="filterTitle">
+    <div class="panel-head"><h2 id="filterTitle">Filter your picks</h2><button class="icon-btn" data-close aria-label="Close filters"><i class="fa-solid fa-xmark"></i></button></div>
+    <form id="filters">
+        {% if together %}<fieldset id="together" class="together"><legend>Who’s watching with you?</legend></fieldset>{% endif %}
+        <fieldset><legend>Watch status</legend>
+            <div class="segmented">
+                <label><input type="radio" name="watch_status" value="unwatched" checked>Unwatched</label>
+                <label><input type="radio" name="watch_status" value="all">All movies</label>
+                <label><input type="radio" name="watch_status" value="watched">Watched</label>
+            </div>
+        </fieldset>
+        <fieldset><legend>Time available</legend>
+            <div class="chip-line">
+                {% for minutes, label in [(0,'Any length'), (90,'90 min'), (120,'2 hours'), (150,'2½ hours'), (180,'3 hours')] %}
+                <label class="choice"><input type="radio" name="max_runtime" value="{{ minutes }}" {% if not minutes %}checked{% endif %}>{{ label }}</label>
+                {% endfor %}
+            </div>
+            <div class="finish-picker">
+                <label for="finishTime"><i class="fa-regular fa-clock" aria-hidden="true"></i> Finish by</label>
+                <input type="time" id="finishTime" aria-describedby="finishHint">
+                <span id="finishHint"></span>
+            </div>
+        </fieldset>
+        <fieldset><legend>Genres</legend><div class="chip-line" id="genreSelect"></div></fieldset>
+        <details><summary>Release year <span></span></summary><div id="yearSelect" class="chip-line"></div></details>
+        <details><summary>Content rating <span></span></summary><div id="pgRatingSelect" class="chip-line"></div></details>
+        <div class="panel-actions">
+            <button type="button" id="clearFilter" class="text-btn">Reset filters</button>
+            <button type="submit" class="action primary" id="applyFilter">Pick a movie</button>
+        </div>
+    </form>
+</dialog>
+{% endif %}
+{% endif %}
+{% endblock %}

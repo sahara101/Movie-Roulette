@@ -6,9 +6,6 @@ from utils.poster_view import get_poster_proxy_url, get_backdrop_proxy_url, get_
 
 logger = logging.getLogger(__name__)
 
-_plex_owner_username = None
-_plex_owner_account_id = None
-
 
 def get_now_playing(user_data, app):
     """Main entry point. Returns a dict with now-playing info, or None."""
@@ -109,6 +106,10 @@ def _parse_imdb_id(imdb_url):
     return ''
 
 
+def _runtime_seconds(movie):
+    return (movie.get('duration_hours') or 0) * 3600 + (movie.get('duration_minutes') or 0) * 60
+
+
 def _build_response(movie_data, service, position_seconds, total_seconds, is_paused, username):
     """Build the standard response dict from movie_data and playback state."""
     tz = get_current_timezone()
@@ -120,10 +121,11 @@ def _build_response(movie_data, service, position_seconds, total_seconds, is_pau
         'status': status,
         'title': movie_data.get('title', ''),
         'year': movie_data.get('year', ''),
-        'poster': movie_data.get('poster', ''),
+        'poster': get_poster_proxy_url(movie_data.get('poster', ''), service),
         'service': service,
         'start_time': start_time,
         'total_seconds': int(total_seconds),
+        'position_seconds': int(position_seconds),
         'username': username,
         'tmdb_id': movie_data.get('tmdb_id', ''),
         'imdb_id': _parse_imdb_id(movie_data.get('imdb_url', '')),
@@ -132,32 +134,37 @@ def _build_response(movie_data, service, position_seconds, total_seconds, is_pau
     }
 
 def _get_plex_owner_info(plex_service):
-    """Fetch and cache the primary Plex account owner's @username and numeric account ID.
-
-    Returns (username, account_id) — either value may be None on API failure.
-    Both values are cached module-level after the first successful call.
-    """
-    global _plex_owner_username, _plex_owner_account_id
-    if _plex_owner_username is not None or _plex_owner_account_id is not None:
-        return _plex_owner_username, _plex_owner_account_id
+    """Keep the identity with this connection so a server switch drops the cache."""
+    server = plex_service.plex
+    cached = getattr(plex_service, '_playing_owner', None)
+    if cached and cached[0] is server:
+        return cached[1]
     try:
-        account = plex_service.plex.myPlexAccount()
-        _plex_owner_username = account.username
-        _plex_owner_account_id = str(account.id)
-        logger.info(
-            "Cached Plex owner info: username='%s', account_id=%s",
-            _plex_owner_username, _plex_owner_account_id,
-        )
-    except Exception as e:
-        logger.warning("Could not fetch Plex owner info: %s", e)
-    return _plex_owner_username, _plex_owner_account_id
+        account = server.myPlexAccount()
+        info = (account.username, str(account.id) if account.id else None)
+        if any(info):
+            plex_service._playing_owner = (server, info)
+        return info
+    except Exception:
+        logger.warning("Could not fetch Plex owner information")
+        return None, None
+
+
+def is_plex_owner_session(plex_service, account_id, username):
+    """PlexAPI uses local user 1 for the owner, even with a different cloud ID."""
+    if str(account_id) == '1':
+        return True
+    owner_name, owner_id = _get_plex_owner_info(plex_service)
+    if account_id and owner_id:
+        return str(account_id) == owner_id
+    return bool(owner_name and username and username.casefold() == owner_name.casefold())
 
 
 def _get_plex_session_account_id(session):
     """Extract the User id attribute from a Plex session's XML element.
 
     In Plex, each <Video> session carries a <User id="…" title="…"/> child.
-    The id is the plex.tv account ID — unique and stable, unlike display titles.
+    The server can return a local owner ID or an account ID.
     """
     try:
         user_elem = session._data.find('User')
@@ -169,40 +176,14 @@ def _get_plex_session_account_id(session):
 
 
 def _get_plex_owner_session(plex_service):
-    """Find the Plex session belonging to the primary account owner.
-
-    Matching priority:
-      1. Numeric account ID (most reliable — immune to display-name changes)
-      2. @username match (fallback when XML id is unavailable)
-    Returns None when the owner is not actively watching a movie.
-    """
+    """Find an active movie belonging to the configured Plex owner."""
     try:
-        sessions = plex_service.plex.sessions()
-        movie_sessions = [s for s in sessions if s.type == 'movie']
-        if not movie_sessions:
-            return None
-
-        owner_username, owner_account_id = _get_plex_owner_info(plex_service)
-        if not owner_username and not owner_account_id:
-            logger.warning(
-                "Could not determine Plex owner info; no session returned for admin/global view"
-            )
-            return None
-
-        for s in movie_sessions:
-            session_account_id = _get_plex_session_account_id(s)
-            if owner_account_id and session_account_id and session_account_id == owner_account_id:
-                logger.info("Matched Plex owner session by account ID %s", owner_account_id)
-                return _build_plex_response(plex_service, s)
-            session_user = s.usernames[0] if s.usernames else None
-            if owner_username and session_user and session_user.lower() == owner_username.lower():
-                logger.info("Matched Plex owner session by username '%s'", owner_username)
-                return _build_plex_response(plex_service, s)
-
-        logger.info(
-            "Plex owner (username='%s', id=%s) has no active movie session",
-            owner_username, owner_account_id,
-        )
+        for session in plex_service.plex.sessions():
+            if session.type != 'movie':
+                continue
+            username = session.usernames[0] if session.usernames else None
+            if is_plex_owner_session(plex_service, _get_plex_session_account_id(session), username):
+                return _build_plex_response(plex_service, session)
         return None
     except Exception as e:
         logger.error("Error fetching Plex owner session: %s", e, exc_info=True)
@@ -237,10 +218,12 @@ def _build_plex_response(plex_service, session):
         is_paused = player_state == 'paused'
 
         movie_data = plex_service.get_movie_by_id(session.ratingKey)
-        if not movie_data:
-            logger.warning(f"Could not fetch movie data for Plex ratingKey {session.ratingKey}")
-            return None
-
+        # A rewatch can be absent from the unwatched cache. Use the matched
+        # session if the lookup fails or finds a different title by TMDb ID.
+        if not movie_data or str(movie_data.get('id', session.ratingKey)) != str(session.ratingKey):
+            movie_data = {'title': session.title, 'poster': getattr(session, 'thumb', '')}
+        if not total_seconds:
+            total_seconds = _runtime_seconds(movie_data)
         return _build_response(movie_data, 'plex', position_seconds, total_seconds, is_paused, username)
     except Exception as e:
         logger.error(f"Error building Plex response: {e}", exc_info=True)
@@ -252,7 +235,7 @@ def _get_jellyfin_owner_session(jellyfin_service):
         sessions = jellyfin_service.get_active_sessions()
         movie_sessions = [
             s for s in sessions
-            if s.get('NowPlayingItem', {}).get('Type') == 'Movie'
+            if (s.get('NowPlayingItem') or {}).get('Type') == 'Movie'
         ]
         if not movie_sessions:
             return None
@@ -278,7 +261,7 @@ def _find_jellyfin_session_by_username(jellyfin_service, media_username):
     try:
         sessions = jellyfin_service.get_active_sessions()
         for s in sessions:
-            if s.get('NowPlayingItem', {}).get('Type') != 'Movie':
+            if (s.get('NowPlayingItem') or {}).get('Type') != 'Movie':
                 continue
             if s.get('UserName', '').lower() == media_username.lower():
                 return _build_jellyfin_emby_response(jellyfin_service, s, 'jellyfin')
@@ -293,7 +276,7 @@ def _get_emby_owner_session(emby_service):
         sessions = emby_service.get_active_sessions()
         movie_sessions = [
             s for s in sessions
-            if s.get('NowPlayingItem', {}).get('Type') == 'Movie'
+            if (s.get('NowPlayingItem') or {}).get('Type') == 'Movie'
         ]
         if not movie_sessions:
             return None
@@ -319,7 +302,7 @@ def _find_emby_session_by_username(emby_service, media_username):
     try:
         sessions = emby_service.get_active_sessions()
         for s in sessions:
-            if s.get('NowPlayingItem', {}).get('Type') != 'Movie':
+            if (s.get('NowPlayingItem') or {}).get('Type') != 'Movie':
                 continue
             if s.get('UserName', '').lower() == media_username.lower():
                 return _build_jellyfin_emby_response(emby_service, s, 'emby')
@@ -332,7 +315,7 @@ def _build_jellyfin_emby_response(service, session, service_name):
     """Build a response dict from a Jellyfin or Emby session dict."""
     try:
         username = session.get('UserName', '')
-        play_state = session.get('PlayState', {})
+        play_state = session.get('PlayState') or {}
         position_ticks = play_state.get('PositionTicks', 0) or 0
         position_seconds = position_ticks / 10_000_000
         is_paused = play_state.get('IsPaused', False)
@@ -342,16 +325,10 @@ def _build_jellyfin_emby_response(service, session, service_name):
         if not movie_id:
             return None
 
-        movie_data = service.get_movie_by_id(movie_id)
-        if not movie_data:
-            logger.warning(f"Could not fetch movie data for {service_name} movie ID {movie_id}")
-            return None
-
-        total_seconds = (
-            movie_data.get('duration_hours', 0) * 3600
-            + movie_data.get('duration_minutes', 0) * 60
-        )
-
+        movie_data = service.get_movie_by_id(movie_id) or {
+            'title': now_playing.get('Name', ''), 'poster': f'/Items/{movie_id}/Images/Primary'
+        }
+        total_seconds = (now_playing.get('RunTimeTicks') or 0) / 10_000_000 or _runtime_seconds(movie_data)
         return _build_response(movie_data, service_name, position_seconds, total_seconds, is_paused, username)
     except Exception as e:
         logger.error(f"Error building {service_name} response: {e}", exc_info=True)

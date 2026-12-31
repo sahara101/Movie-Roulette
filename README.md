@@ -1,36 +1,77 @@
 # Movie Roulette
 
-Can't decide what to watch? Movie Roulette helps you pick random movies from your Plex and/or Jellyfin libraries, with features like cinema poster mode, service integrations, and device control.
+Movie Roulette helps you pick a movie from Plex, Jellyfin, or Emby. It supports cinema poster mode, watch tracking, movie requests, and device control.
 
-[![Release](https://img.shields.io/badge/release-v5.5.8-blue)]()
+[![Release](https://img.shields.io/badge/release-v6.0.0-blue)]()
 [![Docker Pulls](https://img.shields.io/docker/pulls/sahara101/movie-roulette)](https://hub.docker.com/r/sahara101/movie-roulette)
 [![GHCR Downloads](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fipitio.github.io%2Fbackage%2Fsahara101%2FMovie-Roulette%2Fmovie-roulette.json&query=%24.downloads&label=GHCR%20Downloads)](https://github.com/sahara101/Movie-Roulette/pkgs/container/movie-roulette)
 [![GitHub Sponsor](https://img.shields.io/github/sponsors/sahara101?label=Sponsor&logo=GitHub)](https://github.com/sponsors/sahara101)
 [![Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20Development-yellow?logo=ko-fi)](https://ko-fi.com/sahara101/donate)
 
-## Main Interface
+Movie Roulette has two themes, **Cinema** and **Modern (HeroUI)**. Choose one in **Settings → Features → Display → Theme**. Each account keeps its own choice on every device. With sign-in off, each browser does. The [Cinema guide](CINEMA.md) explains every page, the shortcuts and the iPhone Duo layouts.
+
+See it in action in the [v6.0.0 trailer](https://github.com/sahara101/Movie-Roulette/releases/tag/v6.0.0).
+
+## Cinema
 <div align="center">
-  <a href=".github/screenshots/main-interface-new.png">
-    <img src=".github/screenshots/main-interface-new.png" width="800" alt="Main Interface">
+  <a href=".github/screenshots/cinema-discover.jpg">
+    <img src=".github/screenshots/cinema-discover.jpg" width="800" alt="Discover page in the Cinema theme">
   </a>
 </div>
 
-## Additional Views
-- [Cinema Poster Mode](.github/screenshots/poster-mode.png)
+<table>
+  <tr>
+    <td width="50%" align="center"><a href=".github/screenshots/cinema-library.jpg"><img src=".github/screenshots/cinema-library.jpg" alt="Library"></a><br>Library</td>
+    <td width="50%" align="center"><a href=".github/screenshots/cinema-collections.jpg"><img src=".github/screenshots/cinema-collections.jpg" alt="Collections"></a><br>Collections</td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><a href=".github/screenshots/cinema-now-watching.jpg"><img src=".github/screenshots/cinema-now-watching.jpg" alt="Now Watching card"></a><br>Now Watching card</td>
+    <td width="50%" align="center"><a href=".github/screenshots/cinema-share.jpg"><img src=".github/screenshots/cinema-share.jpg" alt="Share what you are watching"></a><br>Share what you are watching</td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><a href=".github/screenshots/cinema-random-grid.jpg"><img src=".github/screenshots/cinema-random-grid.jpg" alt="Random grid"></a><br>Random grid</td>
+    <td width="50%" align="center"><a href=".github/screenshots/cinema-requests.jpg"><img src=".github/screenshots/cinema-requests.jpg" alt="Movie requests"></a><br>Movie requests</td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><a href=".github/screenshots/cinema-collection.jpg"><img src=".github/screenshots/cinema-collection.jpg" alt="Collection warning"></a><br>Collection warning</td>
+    <td width="50%" align="center"><a href=".github/screenshots/cinema-settings.jpg"><img src=".github/screenshots/cinema-settings.jpg" alt="Theme and backdrop settings"></a><br>Theme and backdrop settings</td>
+  </tr>
+</table>
+
+### Phones and iPhone Duo
+<div align="center">
+  <a href=".github/screenshots/cinema-phone.jpg"><img src=".github/screenshots/cinema-phone.jpg" height="420" alt="Cinema on a phone"></a>
+  <a href=".github/screenshots/cinema-duo-book.jpg"><img src=".github/screenshots/cinema-duo-book.jpg" height="420" alt="Cinema on iPhone Duo, folded like a book"></a>
+</div>
+
+- [iPhone Duo folded like a laptop](.github/screenshots/cinema-duo-tabletop.jpg)
+- [Login page](.github/screenshots/cinema-login.jpg)
+
+## Modern (HeroUI)
+<div align="center">
+  <a href=".github/screenshots/modern-discover.jpg">
+    <img src=".github/screenshots/modern-discover.jpg" width="800" alt="Main page in the Modern theme">
+  </a>
+</div>
+
 - [Collections Page](.github/screenshots/collections-page-new.png)
 - [Collections Page Details](.github/screenshots/collections-page-details-new.png)
 - [Collections View](.github/screenshots/collections-view-new.png)
-- [Homepage Widget](.github/screenshots/homepage-mode-iframe.png)
-- [PWA on Mobile](.github/screenshots/pwa-interface-mobile-new.png)
-- [Login Page](.github/screenshots/login-page-new.png)
-
-## Rich Information
 - [Cast & Crew Details](.github/screenshots/cast-example-new.png)
 - [Movie Details](.github/screenshots/movie-details-example-new.png)
 - [Filmography View](.github/screenshots/filmography-example-new.png)
-- [Collection View](.github/screenshots/collections-view-new.png)
+- [PWA on Mobile](.github/screenshots/pwa-interface-mobile-new.png)
+- [Login Page](.github/screenshots/login-page-new.png)
+- [Homepage widget](.github/screenshots/homepage-modern.png)
 
-## Star History
+## Cinema Poster Mode
+- [Poster display](.github/screenshots/poster-mode.png)
+
+## Upgrading to v6.0.0
+
+- Cinema is the theme until someone chooses one. To keep Modern as the default for everyone, set `CINEMA_MODE=FALSE`.
+- The plain layout and `USE_HEROUI_THEME` are gone. The old variable is ignored.
+- Back up your data folder first. Saved movies and recent requests are stored there in two new files.
 
 ## Star History
 
@@ -49,14 +90,18 @@ This project was extended with the assistance of AI tools. The core functionalit
 ## Features
 
 -  **Media Server Support**: Get random movies with Plex, Jellyfin, Emby
+-  **Two Themes**: Cinema with full-screen artwork, or Modern (HeroUI) with glass cards
+-  **Library**: Browse, search and filter your movies, and save a shortlist
+-  **Random Grid**: Get a whole screen of random picks at once
+-  **Now Watching**: See your progress on the main page and share it as a picture
 -  **Cinema Poster Mode**: Digital movie poster display with real-time progress
--  **Collections Page**: Find all collections with missing watched movies. Optionally connect Trakt or Simkl to include watch history
--  **Smart Discovery**: Filter by watch status, genre, year, and rating
--  **Watch With** (Plex): Pick a random movie from a shared pool — *Watchlist* mode intersects plex.tv watchlists (no app account needed for partner), *Library* mode finds movies neither user has seen from the full library (partner must have logged in once)
--  **PWA Support**: Install as app on mobile and desktop
+-  **Collections Page**: Find all collections with missing watched movies. Optionally connect Trakt, Simkl or Watchlo to include watch history
+-  **Smart Discovery**: Filter by watch status, genre, year, rating, and the time a movie should finish
+-  **Watch Together** (Plex): Choose who is joining you and pick a movie nobody in the group has seen, or one on everyone's Plex watchlist
+-  **PWA Support**: Install as app on mobile and desktop, with layouts that follow the fold on iPhone Duo
 -  **Device Control**: Power on Apple TV and TV devices directly in the selected service application
 -  **Service Integration**: 
-  - Trakt or Simkl for global watch status (one active provider per user)
+  - Trakt, Simkl or Watchlo for global watch status (one active provider per user)
   - Seerr or Ombi for requests
   - YouTube for trailers
 - **Authentication System**: Login with Media Servers, local admin (pass/passkey), Plex Managed User.
@@ -90,7 +135,7 @@ This project was extended with the assistance of AI tools. The core functionalit
 | GHCR | AMD64 + ARM64 + ARMv7 | `ghcr.io/sahara101/movie-roulette:latest` |
 | GHCR | ARM64/ARMv7 (legacy) | `ghcr.io/sahara101/movie-roulette:arm-latest` |
 
-`latest` is a multi-arch manifest — Docker and Kubernetes will automatically pull the correct image for your node's architecture. Instead of `latest` you can also use the version number (e.g. `v5.5.0`).
+`latest` is a multi-arch manifest — Docker and Kubernetes will automatically pull the correct image for your node's architecture. Instead of `latest` you can also use the version number (e.g. `v6.0.0`).
 
 ```yaml
 services:
@@ -119,7 +164,7 @@ For MacOS non-docker application please check [here](https://github.com/sahara10
 3. Optional: Enable Auth
 4. Automatic redirection to admin user setup page
 5. Wait for initial cache building for Plex
-6. Optional: Configure watch tracking (Trakt or Simkl) and a request service (Seerr or Ombi)
+6. Optional: Configure watch tracking (Trakt, Simkl or Watchlo) and a request service (Seerr or Ombi)
 
 ## Key Configuration
 
@@ -142,12 +187,12 @@ For MacOS non-docker application please check [here](https://github.com/sahara10
 
 ### Integrations
 - TMDb (built-in key provided or custom API)
-- Trakt or Simkl (built-in apps with optional custom credentials)
+- Trakt or Simkl (built-in apps with optional custom credentials), or Watchlo (API token)
 - Seerr or Ombi (optional, for requests)
 
 ### Devices
-- Apple TV (auto-discovery available)
-- LG WebOS, Samusng Tizen (pre-alpha), Android Sony (pre-alpha) (network scanning available)
+- Apple TV (auto-discovery available, or enter its IP address)
+- LG WebOS, Samsung Tizen (pre-alpha), Android Sony (pre-alpha) (network scanning available)
 
 See [sample-compose.yml](sample-compose.yml) for full configuration options.
 
@@ -168,7 +213,8 @@ See [sample-compose.yml](sample-compose.yml) for full configuration options.
    - Multiple user monitoring
 
 3. **Homepage Mode**
-   - Minimalist widget
+   - Embed the home page as a read-only movie card in [Homepage](https://gethomepage.dev/).
+   - The widget always uses Modern (HeroUI) and loads a movie automatically, even if the full app uses Cinema or waits for a click. Turn Homepage Mode off in `/settings#features` to return to the saved theme.
 
 4. **Collections Page**
    - Request individual movies which are missing from library
@@ -178,8 +224,18 @@ See [sample-compose.yml](sample-compose.yml) for full configuration options.
       - Request
       - Requested
       - Watched on the selected tracking provider
-   - Integration with Trakt or Simkl for a full list of collections
+   - Integration with Trakt, Simkl or Watchlo for a full list of collections
    - Search and display a random collection 
+
+5. **Library** (`/library`)
+   - Browse, search, filter and sort the whole library
+   - Save movies for later and shuffle within the current results
+   - Random grid at `/grid_view`
+
+6. **Requests** (`/requests`)
+   - Search TMDb and see what is already in your library
+   - Request missing movies through Seerr or Ombi
+   - Revisit your recent requests
 
 ## Setup
 
@@ -231,20 +287,23 @@ Movie Roulette offers two ways to configure the application:
 | `AUTH_PASSKEY_ENABLED` | Passkey | FALSE | ✅ Settings |
 | `AUTH_RELYING_PARTY_ID` | Domain Identifier for Passkeys | ✅ Settings |
 | `AUTH_RELYING_PARTY_ORIGIN` | Full Base URL for Passkeys | ✅ Settings |
-| `ENABLE_MOVIE_LOGOS` | Show TMDB title logos | FALSE | ✅ Settings |
-| `LOAD_MOVIE_ON_START` | Directly show a movie or show a button | TRUE | ✅ Settings |
+| `ENABLE_MOVIE_LOGOS` | Show TMDB title logos | FALSE | ✅ Settings (per account) |
+| `LOAD_MOVIE_ON_START` | Directly show a movie or show a button | TRUE | ✅ Settings (per account) |
 | `DISABLE_SETTINGS` | Lock Settings page | FALSE | - |
-| `HOMEPAGE_MODE` | Homepage widget mode | FALSE | ✅ Settings |
+| `HOMEPAGE_MODE` | Read-only Modern (HeroUI) widget at `/` | FALSE | ✅ Settings |
 | `TMDB_API_KEY` | Custom TMDb key | Built-in key | ✅ Settings |
 | `USE_LINKS` | Show links buttons | TRUE | ✅ Settings |
 | `USE_FILTER` | Show filter button | TRUE | ✅ Settings |
 | `USE_WATCH_BUTTON` | Show Watch button | TRUE | ✅ Settings |
 | `USE_NEXT_BUTTON` | Show next button | TRUE | ✅ Settings |
 | `USE_GRID_VIEW` | Show grid view button on main page | true | ✅ Settings |
-| `ENABLE_MOBILE_TRUNCATION` | Choose if descriptions are truncated on mobile | FALSE | ✅ Settings |
-| `SHOW_NOW_WATCHING_CARD` | Show live Now Watching card on main page | TRUE | ✅ Settings |
-| `USE_HEROUI_THEME` | Enable HeroUI theme | FALSE | ✅ Settings |
-| `PLEX_WATCH_TOGETHER` | Enable Watch Together mode — Watchlist & Library partner modes (Plex only) | FALSE | ✅ Settings |
+| `ENABLE_MOBILE_TRUNCATION` | Choose if descriptions are truncated on mobile | FALSE | ✅ Settings (per account) |
+| `SHOW_NOW_WATCHING_CARD` | Show live Now Watching card on main page | TRUE | ✅ Settings (per account) |
+| `SHOW_PICK_WHEEL` | Spin a wheel of posters before each pick (Cinema) | TRUE | ✅ Settings (per account) |
+| `PICK_WHEEL_SOUND` | Tick as each poster passes the pointer (Cinema) | FALSE | ✅ Settings (per account) |
+| `LOGIN_BACKDROP_ENABLED` | Show movie backdrops on the login page | TRUE | ✅ Settings |
+| `CINEMA_MODE` | Theme until someone chooses one. Use `TRUE` for Cinema or `FALSE` for Modern (HeroUI). | TRUE | Settings → Features → Display → Theme |
+| `PLEX_WATCH_TOGETHER` | Pick movies for a group: ones nobody has seen, or ones on everyone's watchlist (Plex only) | FALSE | ✅ Settings |
 
 ### Request Service (Optional)
 | Variable | Description | Default | UI Alternative |
@@ -262,6 +321,7 @@ Movie Roulette offers two ways to configure the application:
 | Variable | Description | Default | UI Alternative |
 |----------|-------------|---------|----------------|
 | `APPLE_TV_ID` | Apple TV identifier | - | ✅ Auto-discovery |
+| `APPLE_TV_ADDRESS` | Apple TV IP address, used together with `APPLE_TV_ID` when discovery does not find it | - | ✅ Settings |
 | `TV_<NAME>_TYPE` | TV type (`webos`, `tizen`, `android`) | - | ✅ Auto-discovery |
 | `TV_<NAME>_IP` | TV IP address | - | ✅ Auto-discovery |
 | `TV_<NAME>_MAC` | TV MAC address | - | ✅ Auto-discovery |
@@ -293,7 +353,7 @@ Movie Roulette offers two ways to configure the application:
 | `TRAKT_REFRESH_TOKEN` | Custom refresh token | - | ✅ Built-in auth |
 
 ### Watch Tracking (Optional)
-Only one tracking provider is active for each user. Select **None**, **Trakt**, or **Simkl** under **Settings > Integrations > Watch Tracking**. Connecting an account also makes it the active provider. Both accounts can stay connected at the same time, but only the selected one contributes watched status; the other is left untouched and neither token is deleted, so switching back does not require reconnecting.
+Only one tracking provider is active for each user. Select **None**, **Trakt**, **Simkl**, or **Watchlo** under **Settings > Watch Tracking**. Connecting an account also makes it the active provider. Several accounts can stay connected at the same time, but only the selected one contributes watched status; the others are left untouched and no token is deleted, so switching back does not require reconnecting.
 
 #### Trakt
 Trakt connections use its Device Code flow. Movie Roulette includes a built-in Trakt application, so no configuration is needed: select **Trakt**, choose **Connect Trakt Account**, then open the displayed activation page and enter the short code. To use your own Trakt application instead, set both `TRAKT_CLIENT_ID` and `TRAKT_CLIENT_SECRET` (Trakt requires the secret for the device and refresh grants). The app polls Trakt securely from the server and synchronizes watched movies as soon as the connection succeeds.
@@ -307,11 +367,17 @@ The Simkl PIN flow does not use a client secret, redirect URI, or refresh token.
 
 Simkl synchronization stores completed TMDb movie IDs locally. Subsequent updates check Simkl activity timestamps first and only download changed history when necessary. The selected provider contributes watched status to movie filters, collection completion, ratings, and external links.
 
+#### Watchlo
+[Watchlo](https://watchlo.tv) connections use a personal API token. In Watchlo, open **Settings > API tokens** and create a token; **Read only** access is enough. Then select **Watchlo** in Movie Roulette, choose **Connect Watchlo Account**, and paste it. Each authenticated Movie Roulette user connects their own Watchlo account.
+
+Movie Roulette only reads from Watchlo. Every synchronization compares the full movie history, so plays you remove in Watchlo disappear here too. Watchlo has no community score, so no tracker rating is shown. Opening a movie's Watchlo link looks up its page, and Watchlo adds the title to its catalog if it is missing. Changing your Watchlo password revokes the token; Movie Roulette then disconnects the account and you can paste a new one.
+
 | Variable | Description | Default | UI Alternative |
 |----------|-------------|---------|----------------|
-| `TRACKING_PROVIDER` | Lock the instance to `none`, `trakt`, or `simkl` | Per-user UI selection | ✅ Provider selector |
+| `TRACKING_PROVIDER` | Lock the instance to `none`, `trakt`, `simkl`, or `watchlo` | Per-user UI selection | ✅ Provider selector |
 | `SIMKL_CLIENT_ID` | Override the built-in Movie Roulette Simkl application Client ID | Built-in app | ❌ Environment only |
 | `SIMKL_ACCESS_TOKEN` | Global Simkl account access token | - | ✅ Per-user PIN authorization |
+| `WATCHLO_API_TOKEN` | Global Watchlo API token | - | ✅ Per-user token |
 
 Leave `TRACKING_PROVIDER` unset to allow each user to choose a provider. Each user can connect their own Simkl account through PIN authorization without configuring a Client ID, client secret, or redirect URI.
 
@@ -320,6 +386,8 @@ Leave `TRACKING_PROVIDER` unset to allow each user to choose a provider. Each us
 
 Navigate to settings and enable Advertise as Player.
 
+Current versions of Plex for Apple TV no longer have this option. Pair the Apple TV in **Settings → Clients** instead. It then always appears as a player, even when it is off. Starting a movie can take up to a minute if the TV was off. Movies play under the Plex profile that is active on the TV.
+
 ### Plex Server
 
 Go to settings → Network and activate Enable Local Network Discovery (GDM).
@@ -327,6 +395,8 @@ Go to settings → Network and activate Enable Local Network Discovery (GDM).
 ## Advanced Configuration
 
 ### Apple TV Setup with ENV
+Pairing in **Settings → Clients** is easier and needs no commands. Use these steps only if you configure the Apple TV with environment variables.
+
 1. Get Apple TV ID:
    ```
    docker exec -ti movie-roulette /bin/sh
@@ -341,7 +411,7 @@ Go to settings → Network and activate Enable Local Network Discovery (GDM).
 4. Pair with Apple TV:
    ```
    docker exec -ti movie-roulette /bin/sh
-   atvremote --id YOUR-ID --protocol companion pair
+   atvremote --storage-filename /app/data/pyatv.conf --id YOUR-ID --protocol companion pair
    ```
 5. Enter PIN shown on Apple TV
 
@@ -393,11 +463,16 @@ Issue: Pressing the "WATCH" button doesn’t show any client.
 - Verify Advertise as Player is enabled on the Plex client and restart the app.
 - Check for active clients using:
 ```curl -X GET "http://PLEXIP:32400/clients?X-Plex-Token=PLEXTOKEN"```
-- (Apple TV) Disable and re-enable Advertise as Player, force close the app, and restart.
+- (Apple TV) Disable and re-enable Advertise as Player, force close the app, and restart. If your version doesn’t have this option, pair the Apple TV in **Settings → Clients**.
   
+Issue: Apple TV isn’t found.
+
+- Wake the Apple TV and search again.
+- Automatic search needs `network_mode: host`. Without it, enter the IP address from the TV’s **Settings → Network**.
+
 Issue: Apple TV doesn’t turn on.
 
-- You need to re-pair the Apple TV after recreating the container.
+- Pair it again in **Settings → Clients**. The pairing is saved in `/app/data`, so mount that folder to keep it when the container is recreated.
   
 Issue: Browser doesn’t load the poster or background.
 

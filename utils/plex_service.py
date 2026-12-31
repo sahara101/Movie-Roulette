@@ -8,23 +8,33 @@ import threading
 from flask import current_app, g
 from plexapi.server import PlexServer
 from datetime import datetime, timedelta
+from urllib.parse import urlparse
+from utils import appletv_discovery
 from utils.poster_view import set_current_movie, get_poster_proxy_url, get_backdrop_proxy_url
 from .settings import settings
+from .json_store import write_cache
 from functools import lru_cache
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
+APPLE_TV_PLAYER = 'apple_tv'
+APPLE_TV_PRODUCT = 'Plex for Apple TV'
+# Seconds. Plex gives no sign that its movie page is ready, and after a wake it needs far longer.
+APPLE_TV_PAGE_DELAY = 4
+APPLE_TV_WAKE_PAGE_DELAY = 12
+APPLE_TV_CONFIRM_TIME = 7
+# Stop before a reverse proxy gives up on the request, commonly after 60 seconds.
+APPLE_TV_LAST_PRESS = 50
+
 class PlexService:
     _cache_build_in_progress = False
     _cache_lock = threading.Lock()
     _initializing = False
-    _watchlist_pool_cache: dict = {}
-    _WATCHLIST_CACHE_TTL = 900  # 15 minutes idle timeout (sliding)
-    _library_intersection_cache: dict = {}
-    _LIBRARY_CACHE_TTL = 300  # 5 minutes sliding
+    _apple_tv_lock = threading.Lock()
+    apple_tv_progress = None  # What a start on the Apple TV is doing, for the player picker
 
-    def __init__(self, url=None, token=None, libraries=None, username=None, cache_manager=None):
+    def __init__(self, url=None, token=None, libraries=None, username=None, cache_manager=None, *, load_cache=True):
         logger.info("Initializing PlexService")
         logger.info(f"Parameters - URL: {bool(url)}, Token: {bool(token)}, Libraries: [REDACTED]")
 
@@ -36,7 +46,7 @@ class PlexService:
 
         self.PLEX_URL = url
         self.PLEX_TOKEN = token
-        self.PLEX_MOVIE_LIBRARIES = libraries if isinstance(libraries, list) else libraries.split(',') if libraries else []
+        self.PLEX_MOVIE_LIBRARIES = list(libraries) if isinstance(libraries, list) else libraries.split(',') if libraries else []
 
         self.MOVIES_CACHE_FILE = '/app/data/plex_unwatched_movies.json'
         self.METADATA_CACHE_FILE = '/app/data/plex_metadata_cache.json'
@@ -103,7 +113,7 @@ class PlexService:
             self._connect_managed_user()
 
         start_time = time.time()
-        if self._load_from_disk_cache():
+        if load_cache and self._load_from_disk_cache():
             logger.info(f"Loaded cache from disk in {time.time() - start_time:.2f} seconds")
             self._cache_loaded = True
         else:
@@ -147,6 +157,11 @@ class PlexService:
                 logger.warning(f"Server not found in {self.username}'s resources — will use admin perspective")
         except Exception as e:
             logger.warning(f"Could not establish managed user perspective for {self.username}: {e}")
+
+    def reconnect_user(self):
+        """Retry a profile Plex could not open at startup. Until then its index would hold the owner's history."""
+        if self.username and self._managed_user_server is None:
+            self._connect_managed_user()
 
     def _get_user_plex_instance(self):
         """Return the per-user PlexServer for managed/shared users, or the admin instance."""
@@ -357,6 +372,8 @@ class PlexService:
 
     def _load_from_disk_cache(self):
         """Try to load cache from disk and use switchUser if needed to validate"""
+        if self.MOVIES_CACHE_FILE in getattr(self._cache_manager, 'pending_indexes', ()):
+            return False
         try:
             movies_cache_path = self.MOVIES_CACHE_FILE
             metadata_cache_path = self.METADATA_CACHE_FILE
@@ -457,6 +474,8 @@ class PlexService:
 
     def save_cache_to_disk(self):
         """Save current cache state to disk"""
+        if self._cache_manager and getattr(self._cache_manager, 'retired', False):
+            return
         movies_cache_path = self.MOVIES_CACHE_FILE
         metadata_cache_path = self.METADATA_CACHE_FILE
 
@@ -471,12 +490,11 @@ class PlexService:
 
         try:
             start_time = time.time()
-            with open(movies_cache_path, 'w') as f:
-                json.dump(self._movies_cache, f)
+            publish = self._cache_manager.publish if self._cache_manager else write_cache
+            publish(movies_cache_path, self._movies_cache)
             logger.info(f"Successfully saved unwatched cache to {movies_cache_path}")
 
-            with open(metadata_cache_path, 'w') as f:
-                json.dump(self._metadata_cache, f)
+            publish(metadata_cache_path, self._metadata_cache)
 
             logger.info(f"Successfully saved metadata cache to {metadata_cache_path}")
             logger.info(f"Cache saved to disk successfully in {time.time() - start_time:.2f} seconds for instance ({self.username or 'global'})")
@@ -835,13 +853,12 @@ class PlexService:
     def get_random_movie(self):
         """Get a random movie from all movies in library (instead of just unwatched)."""
         try:
-            cache_manager = self._cache_manager
-
-            if cache_manager:
-                all_movies = cache_manager.get_all_plex_movies()
-                if all_movies:
-                    movie = random.choice(all_movies)
-                    logger.info(f"Selected random movie for screensaver from ALL movies cache: {movie['title']}")
+            movies = self._cache_manager.get_all_plex_movies() if self._cache_manager else []
+            # Partial rows can lack artwork, especially during the first cache build.
+            for pool in (movies, self._movies_cache):
+                choices = [item for item in pool or () if item.get('title') and item.get('poster')]
+                if choices:
+                    movie = random.choice(choices)
                     return {
                         'title': movie['title'], 'poster': movie['poster'],
                         'contentRating': movie.get('contentRating', ''), 'videoFormat': movie.get('videoFormat', ''),
@@ -849,23 +866,7 @@ class PlexService:
                         'directors': movie.get('directors', []), 'description': movie.get('description', ''),
                         'tagline': movie.get('tagline', ''), 'actors': movie.get('actors', [])
                     }
-                else:
-                    logger.warning("Cache manager returned no ALL movies, falling back to unwatched cache if available.")
-            else:
-                logger.warning("No cache manager found; falling back to unwatched cache.")
-
-            if self._movies_cache:
-                movie = random.choice(self._movies_cache)
-                logger.info(f"Selected random movie for screensaver from UNWATCHED cache fallback: {movie['title']}")
-                return {
-                    'title': movie['title'], 'poster': movie['poster'],
-                    'contentRating': movie.get('contentRating', ''), 'videoFormat': movie.get('videoFormat', ''),
-                    'audioFormat': movie.get('audioFormat', ''), 'year': movie.get('year', ''),
-                    'directors': movie.get('directors', []), 'description': movie.get('description', ''),
-                    'tagline': movie.get('tagline', ''), 'actors': movie.get('actors', [])
-                }
-
-            logger.warning("No movies available for screensaver (both all-movies and unwatched are empty).")
+            logger.warning("No movies with artwork available for the screensaver.")
             return None
 
         except Exception as e:
@@ -924,111 +925,7 @@ class PlexService:
             variables['after'] = page_info['endCursor']
         return guids
 
-    def get_shared_watchlist_pool(self, plex_token: str, partner_uuid: str) -> list:
-        """
-        Intersect the requester's watchlist with a friend's watchlist (via GraphQL, no partner token needed).
-        Matches against local library by plex_guid. Falls back to tmdb_id for older cache entries.
-        Result cached 5 minutes.
-        """
-        cache_key = f"{plex_token[:8]}:{partner_uuid}"
-        now = time.time()
-        cached = PlexService._watchlist_pool_cache.get(cache_key)
-        if cached and now - cached[1] < PlexService._WATCHLIST_CACHE_TTL:
-            PlexService._watchlist_pool_cache[cache_key] = (cached[0], now)  # slide TTL
-            logger.info("Shared watchlist pool (cached): %d movies", len(cached[0]))
-            return cached[0]
-
-        from concurrent.futures import ThreadPoolExecutor
-        with ThreadPoolExecutor(max_workers=2) as _ex:
-            f_req = _ex.submit(self._get_requester_watchlist_guids, plex_token)
-            f_par = _ex.submit(self._get_friend_watchlist_guids, partner_uuid, plex_token)
-            requester_guids = f_req.result()
-            partner_guids = f_par.result()
-
-        shared_guids = requester_guids & partner_guids
-        logger.info("Shared watchlist: requester=%d partner=%d intersection=%d",
-                    len(requester_guids), len(partner_guids), len(shared_guids))
-
-        if not shared_guids:
-            PlexService._watchlist_pool_cache[cache_key] = ([], now)
-            return []
-
-        all_movies_path = getattr(g.cache_manager, 'all_movies_cache_path', None) if hasattr(g, 'cache_manager') else None
-        if not all_movies_path or not os.path.exists(all_movies_path):
-            logger.warning("Shared watchlist: all_movies cache not ready at %s", all_movies_path)
-            return []
-
-        with open(all_movies_path) as f:
-            all_movies = json.load(f)
-
-        # Primary: match by plex_guid (O(1) lookup); fallback: tmdb_id for old cache entries
-        guid_index = {m['plex_guid']: m for m in all_movies if m.get('plex_guid')}
-        pool = [guid_index[guid] for guid in shared_guids if guid in guid_index]
-        if not pool:
-            # Cache predates plex_guid field — fall back to hex_id substring match
-            shared_tmdb = set()
-            for guid in shared_guids:
-                hex_id = guid.replace('plex://movie/', '')
-                for m in all_movies:
-                    if str(m.get('tmdb_id', '')) and hex_id in str(m.get('plex_guid', '')):
-                        shared_tmdb.add(str(m['tmdb_id']))
-            pool = [m for m in all_movies if str(m.get('tmdb_id', '')) in shared_tmdb]
-
-        logger.info("Shared watchlist pool: %d movies in library", len(pool))
-        PlexService._watchlist_pool_cache[cache_key] = (pool, now)
-        return pool
-
-    def get_library_intersection_pool(self, partner_internal_username: str, watch_status: str = 'unwatched') -> list:
-        """
-        Return movies from the shared Plex library that match the watch_status for BOTH users.
-        Uses local JSON caches only — no API calls.
-        Result cached 5 minutes (sliding TTL).
-        """
-        current_path = getattr(g.cache_manager, 'all_movies_cache_path', None) if hasattr(g, 'cache_manager') else None
-        if not current_path or not os.path.exists(current_path):
-            logger.warning("Library intersection: current user cache not available")
-            return []
-
-        partner_path = f'/app/data/user_data/{partner_internal_username}/plex_all_movies.json'
-        if not os.path.exists(partner_path):
-            logger.warning("Library intersection: partner cache not found at %s", partner_path)
-            return []
-
-        cache_key = f"{current_path}:{partner_internal_username}:{watch_status}"
-        now = time.time()
-        cached = PlexService._library_intersection_cache.get(cache_key)
-        if cached and now - cached[1] < PlexService._LIBRARY_CACHE_TTL:
-            PlexService._library_intersection_cache[cache_key] = (cached[0], now)
-            logger.info("Library intersection pool (cached): %d movies", len(cached[0]))
-            return cached[0]
-
-        with open(current_path) as f:
-            current_movies = json.load(f)
-        with open(partner_path) as f:
-            partner_movies = json.load(f)
-
-        partner_index = {str(m.get('id', '')): m for m in partner_movies if m.get('id')}
-
-        pool = []
-        for movie in current_movies:
-            movie_id = str(movie.get('id', ''))
-            if not movie_id or movie_id not in partner_index:
-                continue
-            partner_movie = partner_index[movie_id]
-            current_watched = movie.get('watched', False)
-            partner_watched = partner_movie.get('watched', False)
-            if watch_status == 'unwatched' and not current_watched and not partner_watched:
-                pool.append(movie)
-            elif watch_status == 'watched' and current_watched and partner_watched:
-                pool.append(movie)
-            elif watch_status == 'all':
-                pool.append(movie)
-
-        logger.info("Library intersection pool: %d movies (watch_status=%s)", len(pool), watch_status)
-        PlexService._library_intersection_cache[cache_key] = (pool, now)
-        return pool
-
-    def filter_movies(self, genres=None, years=None, pg_ratings=None, watch_status='unwatched', get_all=False, exclude_ids=None, movies_pool=None):
+    def filter_movies(self, genres=None, years=None, pg_ratings=None, watch_status='unwatched', get_all=False, exclude_ids=None):
         """Filter movies based on criteria and return a random movie"""
         try:
             start_time = time.time()
@@ -1094,13 +991,7 @@ class PlexService:
             
             logger.info(f"Movies available for filtering: {len(movies_to_filter)} from source: {source_description}")
 
-            if movies_pool is not None:
-                movies_to_filter = list(movies_pool)
-                if watch_status == 'unwatched':
-                    movies_to_filter = [m for m in movies_to_filter if not m.get('watched', False)]
-                elif watch_status == 'watched':
-                    movies_to_filter = [m for m in movies_to_filter if m.get('watched', False)]
-            elif not movies_to_filter:
+            if not movies_to_filter:
                 cache_manager_initializing = False
                 if hasattr(g, 'cache_manager') and g.cache_manager:
                     cache_manager_initializing = getattr(g.cache_manager, '_initializing', False)
@@ -1346,9 +1237,139 @@ class PlexService:
         }
 
     def get_clients(self):
-        """Get available Plex clients"""
-        return [{"id": client.machineIdentifier, "title": client.title}
-                for client in self.plex.clients()]
+        """Get advertised Plex clients, plus the paired Apple TV if Plex does not list it"""
+        clients = self.plex.clients()
+        players = [{"id": client.machineIdentifier, "title": client.title}
+                   for client in clients]
+        device = self._paired_apple_tv()
+        if device and not any(self._is_advertised(client, device) for client in clients):
+            players.append({"id": APPLE_TV_PLAYER, "title": device['name']})
+        return players
+
+    @staticmethod
+    def _paired_apple_tv():
+        """The configured Apple TV if it can be controlled. Environment values take priority."""
+        saved = settings.get('clients').get('apple_tv', {})
+        env_id = os.getenv('APPLE_TV_ID')
+        device_id = env_id or (saved.get('id') if saved.get('enabled') else None)
+        if not device_id or not appletv_discovery.check_credentials(device_id):
+            return None
+        return {
+            'id': device_id,
+            'address': os.getenv('APPLE_TV_ADDRESS') if env_id else saved.get('address'),
+            'name': saved.get('name') or 'Apple TV',
+        }
+
+    @staticmethod
+    def _is_advertised(client, device):
+        if device['address']:
+            return urlparse(client._baseurl).hostname == device['address']
+        return client.product == APPLE_TV_PRODUCT
+
+    def _apple_tv_session(self, device, movie_id):
+        """Find what is playing on the Apple TV, preferring the requested movie.
+
+        Plex can report a public address for the TV, so the requested movie also matches by app.
+        """
+        other = None
+        for session in self.plex.sessions():
+            player = session.player
+            is_plex_app = player.product == APPLE_TV_PRODUCT
+            is_device = (player.address == device['address'] if device['address']
+                         else is_plex_app and player.local)
+            if session.ratingKey == movie_id and (is_device or is_plex_app):
+                return session
+            if is_device:
+                other = session
+        return other
+
+    def _play_on_apple_tv(self, movie):
+        """Start a movie over the Apple TV pairing and return the Plex user it plays for"""
+        device = self._paired_apple_tv()
+        if not device:
+            raise ValueError("Pair the Apple TV in Settings → Clients first.")
+        # Two starts at once would press select on each other's movie and pause it.
+        if not self._apple_tv_lock.acquire(blocking=False):
+            raise ValueError("The Apple TV is already starting a movie.")
+        try:
+            session = self._start_on_apple_tv(device, movie)
+        finally:
+            PlexService.apple_tv_progress = None
+            self._apple_tv_lock.release()
+        username = session.usernames[0] if session.usernames else None
+        logger.info(f"Playing movie for user: {username} on Apple TV")
+        return username
+
+    def _start_on_apple_tv(self, device, movie):
+        """Open the movie page, then press select until the server reports playback"""
+        started = time.monotonic()
+        failure = "Plex opened on the Apple TV, but the movie didn’t start. Check the TV for a profile or resume prompt."
+        if self._apple_tv_session(device, movie.ratingKey):
+            raise ValueError("The Apple TV is already playing something in Plex. Stop it there first.")
+
+        # Plex can drop a link or a press while it is still loading, so open the page twice if needed.
+        PlexService.apple_tv_progress = "Waking the Apple TV…"
+        for _ in range(2):
+            opened = appletv_discovery.open_in_plex(
+                device['id'], device['address'], self.plex.machineIdentifier, movie.ratingKey)
+            logger.info(f"Apple TV: open movie page {opened} at {time.monotonic() - started:.0f}s")
+            if opened['status'] != 'success':
+                failure = opened['message']
+                continue
+            PlexService.apple_tv_progress = "Opening the movie in Plex…"
+            session = self._wait_for_apple_tv(
+                device, movie, APPLE_TV_PAGE_DELAY if opened['awake'] else APPLE_TV_WAKE_PAGE_DELAY)
+            for _ in range(2):
+                if session:
+                    return session
+                if time.monotonic() - started > APPLE_TV_LAST_PRESS:
+                    raise ValueError(failure)
+                PlexService.apple_tv_progress = "Starting playback…"
+                pressed = appletv_discovery.press_select(device['id'], device['address'])
+                logger.info(f"Apple TV: press select {pressed['status']} at {time.monotonic() - started:.0f}s")
+                session = self._wait_for_apple_tv(device, movie, APPLE_TV_CONFIRM_TIME)
+            if session:
+                return session
+        raise ValueError(failure)
+
+    def _wait_for_apple_tv(self, device, movie, seconds):
+        """Return the movie's session as soon as the server reports it.
+
+        Select pauses a running movie, so anything else that started there ends the attempt.
+        """
+        deadline = time.monotonic() + seconds
+        while True:
+            session = self._apple_tv_session(device, movie.ratingKey)
+            if session and session.ratingKey != movie.ratingKey:
+                raise ValueError("Something else started playing on the Apple TV.")
+            if session:
+                return session
+            if time.monotonic() >= deadline:
+                return None
+            time.sleep(1)
+
+    def _play_on_client(self, movie, client_id):
+        """Start a movie on a player that advertises itself to Plex"""
+        client = next((c for c in self.plex.clients()
+                     if c.machineIdentifier == client_id), None)
+        if not client:
+            raise ValueError(f"Unknown client id: {client_id}")
+
+        try:
+            client.proxyThroughServer()
+            client.playMedia(movie)
+        except requests.exceptions.ReadTimeout:
+            logger.warning(f"Timeout while waiting for response from client {client.title}, but play command was sent")
+        except Exception as e:
+            raise e
+
+        username = None
+        try:
+            username = client.usernames[0] if client.usernames else None
+            logger.info(f"Playing movie for user: {username} on client: {client.title}")
+        except:
+            logger.info("Could not determine username for client")
+        return username
 
     def play_movie(self, movie_id, client_id):
         """Play a movie on specified client"""
@@ -1368,25 +1389,10 @@ class PlexService:
             if not movie:
                 raise ValueError(f"Movie with id {movie_id} not found in any library")
 
-            client = next((c for c in self.plex.clients()
-                         if c.machineIdentifier == client_id), None)
-            if not client:
-                raise ValueError(f"Unknown client id: {client_id}")
-
-            try:
-                client.proxyThroughServer()
-                client.playMedia(movie)
-            except requests.exceptions.ReadTimeout:
-                logger.warning(f"Timeout while waiting for response from client {client.title}, but play command was sent")
-            except Exception as e:
-                raise e
-
-            username = None
-            try:
-                username = client.usernames[0] if client.usernames else None
-                logger.info(f"Playing movie for user: {username} on client: {client.title}")
-            except:
-                logger.info("Could not determine username for client")
+            if client_id == APPLE_TV_PLAYER:
+                username = self._play_on_apple_tv(movie)
+            else:
+                username = self._play_on_client(movie, client_id)
 
             self.playback_start_times[movie_id] = datetime.now()
 
@@ -1425,6 +1431,8 @@ class PlexService:
                     source_description = f"g.cache_manager_memory (unwatched - {len(movies)} movies)"
                 else:
                     all_movies_path = g.cache_manager.all_movies_cache_path
+                    if all_movies_path in getattr(g.cache_manager, 'pending_indexes', ()):
+                        return []
                     if all_movies_path and os.path.exists(all_movies_path) and os.path.getsize(all_movies_path) > 0:
                         with open(all_movies_path, 'r') as f:
                             all_movies_data = json.load(f)
@@ -1495,10 +1503,12 @@ class PlexService:
             logger.error(f"get_movie_by_id: Unexpected error processing movie ID {movie_id_str}: {outer_err}", exc_info=True)
             return None
 
-    def get_playback_info(self, item_id):
+    def get_playback_info(self, item_id, username=None):
         """Get playback information for a movie"""
         try:
             for session in self.plex.sessions():
+                if username and username not in session.usernames:
+                    continue
                 if str(session.ratingKey) == str(item_id):
                     position_ms = session.viewOffset or 0
                     duration_ms = session.duration or 0
@@ -1522,7 +1532,7 @@ class PlexService:
 
                     if session.viewOffset and session.duration:
                         if (session.viewOffset / session.duration) > 0.9:  
-                            username = session.user.title if hasattr(session, 'user') and hasattr(session.user, 'title') else None
+                            username = session.usernames[0] if session.usernames else None
                             if username:
                                 logger.info(f"Detected movie {item_id} watched >= 90% by user '{username}'.")
                             else:

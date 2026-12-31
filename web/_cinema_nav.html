@@ -1,0 +1,71 @@
+{% if cinema_mode %}
+<script>document.body.classList.toggle('cinema-mode', window.cinemaMode);</script>
+{% set current = request.path %}
+{% set movie_tools = page is defined and page in ('discover', 'library') %}
+{% set find_page = {'/collections': ('search-collections', 'Search collections'), '/requests': ('requestQuery', 'Search for a movie'), '/settings': ('findSetting', 'Search settings')}.get(current) %}
+<header class="mr-top">
+    <div class="mr-inner">
+        {% include '_brand.html' %}
+        {% if not no_services_configured %}
+        <nav class="mr-links" aria-label="Main">
+            {% for path, label, glyph in [('/', 'Discover', 'shuffle'), ('/library', 'Library', 'film'), ('/collections', 'Collections', 'layer-group'), ('/requests', 'Requests', 'ticket'), ('/poster', 'Poster', 'display')] %}
+            <a href="{{ path }}" title="{{ label }}" {% if current == path or path == '/' and current == '/discover' or path == '/library' and current == '/grid_view' %}aria-current="page"{% endif %}
+               {% if path == '/poster' %}target="_blank" rel="noopener" aria-label="Movie poster, opens in a new tab"{% endif %}>
+                <i class="fa-solid fa-{{ glyph }}" aria-hidden="true"></i>
+                {% include "_side_icon.html" %}
+                <span class="mr-tab-label">{{ label }}</span>
+                {% if path == '/poster' %}<i class="fa-solid fa-arrow-up-right-from-square mr-external" aria-hidden="true"></i>{% endif %}
+            </a>
+            {% endfor %}
+        </nav>
+        {% endif %}
+        <div class="mr-tools">
+            <label class="screen-layout" hidden title="Screen layout">
+                <i class="fa-solid fa-table-columns" aria-hidden="true"></i><span>Layout</span>
+                <select id="displayLayout" aria-label="Screen layout">
+                    <option value="auto">Automatic</option>
+                    <option value="flat">One screen</option>
+                    <option value="split">Split at fold</option>
+                </select>
+            </label>
+            {% if find_page and (current != '/settings' or not settings_disabled) %}
+            <button type="button" class="mr-icon mr-side-find" id="sideFind" data-target="{{ find_page[0] }}" title="{{ find_page[1] }}" aria-label="{{ find_page[1] }}" hidden>
+                <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+            </button>
+            {% endif %}
+            {% if movie_tools %}
+            {% if use_filter %}
+            <button type="button" class="mr-search" id="searchButton" title="Search movies (/)" aria-label="Search movies" aria-keyshortcuts="/">
+                <i class="fa-solid fa-magnifying-glass"></i><span>Search movies</span><kbd>/</kbd>
+            </button>
+            {% endif %}
+            <button type="button" class="mr-icon mr-more" id="moreActions" popovertarget="extraActions" aria-label="More actions" title="More actions" hidden>
+                <i class="fa-solid fa-ellipsis" aria-hidden="true"></i>
+            </button>
+            <div class="mr-extra" id="extraActions">
+                <button type="button" id="recentButton" title="Recent picks (H)" class="mr-icon" aria-label="Recent picks" aria-keyshortcuts="H"><i class="fa-solid fa-clock-rotate-left"></i></button>
+                <button type="button" id="btn_power" class="mr-icon" aria-label="Power on a device" title="Power on a device" hidden><i class="fa-solid fa-power-off"></i></button>
+            {% endif %}
+            {% if auth_enabled %}
+            {% set account = (g.user or {}).display_username or session.username %}
+            <div class="user-menu">
+                <button type="button" class="user-menu-trigger mr-icon" aria-label="Account options" aria-describedby="accountName" aria-expanded="false" title="Account">
+                    <i class="fa-regular fa-circle-user"></i><span class="user-name">{{ account }}</span>
+                </button>
+                <div class="user-dropdown">
+                    <p class="signed-in">Signed in as <strong class="account-name" id="accountName">{{ account }}</strong></p>
+                    {% if not settings_disabled %}<a href="/settings" class="dropdown-item"><i class="fa-solid fa-gear"></i> Settings</a>{% endif %}
+                    <a href="/logout" class="dropdown-item"><i class="fa-solid fa-arrow-right-from-bracket"></i> Sign out</a>
+                </div>
+            </div>
+            {% elif not settings_disabled and current != '/settings' %}
+            <a href="/settings" class="mr-icon" title="Settings" aria-label="Settings"><i class="fa-solid fa-gear"></i></a>
+            {% endif %}
+            {% if movie_tools %}</div>{% endif %}
+            {% if current == '/settings' and not no_services_configured %}
+            <a class="mr-return" href="/" aria-label="Back to movies" title="Back to movies"><i class="fa-solid fa-arrow-left"></i> <span>Movies</span></a>
+            {% endif %}
+        </div>
+    </div>
+</header>
+{% endif %}

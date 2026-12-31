@@ -9,7 +9,14 @@
     const POST_X = Math.round((W - POST_W) / 2);
     const POST_Y = PAD;
 
-    const FONT = 'Geist,-apple-system,BlinkMacSystemFont,sans-serif';
+    const LOOK = window.cinemaMode ? {
+        font: '"DM Sans",-apple-system,BlinkMacSystemFont,sans-serif',
+        bar: ['#ffbf47', '#ffd17a'], label: 0.82, meta: 0.74, progress: 0.74, dot: 0.64
+    } : {
+        font: 'Geist,-apple-system,BlinkMacSystemFont,sans-serif',
+        bar: ['#6366f1', '#7c3aed'], label: 0.55, meta: 0.42, progress: 0.30, dot: 0.5
+    };
+    const FONT = LOOK.font;
 
     const TITLE_SIZE   = 56;
     const TITLE_LINE_H = TITLE_SIZE + 8;
@@ -17,7 +24,7 @@
     const META_SIZE    = 26;
     const BAR_H        = 6;
     const PROG_SIZE    = 20;
-    const BRAND_SIZE   = 16;
+    const BRAND_SIZE   = window.cinemaMode ? 40 : 16;
 
     const GAP_POSTER_TEXT = 36;
     const GAP_LABEL       = 14;
@@ -136,6 +143,21 @@
             sx = 0; sy = Math.round((img.height - sh) / 2);
         }
         ctx.drawImage(img, sx, sy, sw, sh, dx, dy, dw, dh);
+    }
+
+    async function drawBrand(ctx, top) {
+        let x = PAD;
+        try {
+            const logo = await loadImage('/static/icons/icon-mark.svg');
+            ctx.drawImage(logo, x, top, BRAND_SIZE, BRAND_SIZE);
+            x += BRAND_SIZE + 11;
+        } catch (_) {}
+        ctx.font = '800 23px ' + FONT;
+        for (const [word, color] of [['Movie ', '#faf9f7'], ['Roulette', '#ffbf47']]) {
+            ctx.fillStyle = color;
+            ctx.fillText(word, x, top + BRAND_SIZE / 2 + 8);
+            x += ctx.measureText(word).width;
+        }
     }
 
     async function buildShareCanvas(data) {
@@ -270,12 +292,12 @@
         ctx.shadowBlur  = 10;
         ctx.fillStyle   = '#4ade80';
         ctx.beginPath();
-        ctx.arc(PAD + dotR, tY + LABEL_SIZE / 2, dotR, 0, Math.PI * 2);
+        ctx.arc(PAD + dotR, tY + LABEL_SIZE * LOOK.dot, dotR, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
 
         ctx.font      = '600 ' + LABEL_SIZE + 'px ' + FONT;
-        ctx.fillStyle = 'rgba(255,255,255,0.55)';
+        ctx.fillStyle = 'rgba(255,255,255,' + LOOK.label + ')';
         ctx.fillText('NOW WATCHING', PAD + dotR * 2 + 10, tY + LABEL_SIZE);
         tY += LABEL_SIZE + GAP_LABEL;
 
@@ -292,7 +314,7 @@
             : '';
         const metaStr = [data.year, service].filter(Boolean).join('   \u00B7   ');
         ctx.font      = META_SIZE + 'px ' + FONT;
-        ctx.fillStyle = 'rgba(255,255,255,0.42)';
+        ctx.fillStyle = 'rgba(255,255,255,' + LOOK.meta + ')';
         ctx.fillText(metaStr, PAD, tY + META_SIZE);
         tY += META_SIZE + GAP_META;
 
@@ -305,8 +327,8 @@
 
         if (pct > 0) {
             const fg = ctx.createLinearGradient(PAD, 0, PAD + barW, 0);
-            fg.addColorStop(0, '#6366f1');
-            fg.addColorStop(1, '#7c3aed');
+            fg.addColorStop(0, LOOK.bar[0]);
+            fg.addColorStop(1, LOOK.bar[1]);
             ctx.fillStyle = fg;
             rrect(ctx, PAD, tY, Math.max(barW * pct, BAR_H * 2), BAR_H, 3);
             ctx.fill();
@@ -317,23 +339,24 @@
         const timeText = document.getElementById('nw_time_left')?.textContent || '';
         const progLine = [pctText, timeText].filter(Boolean).join('   \u00B7   ');
         ctx.font      = PROG_SIZE + 'px ' + FONT;
-        ctx.fillStyle = 'rgba(255,255,255,0.30)';
+        ctx.fillStyle = 'rgba(255,255,255,' + LOOK.progress + ')';
         ctx.fillText(progLine, PAD, tY + PROG_SIZE);
         tY += PROG_SIZE + GAP_PROG;
 
-        ctx.font      = '600 ' + BRAND_SIZE + 'px ' + FONT;
-        ctx.fillStyle = 'rgba(255,255,255,0.22)';
-        ctx.textAlign = 'right';
-        ctx.fillText('Movie Roulette', W - PAD, tY + BRAND_SIZE);
-        ctx.textAlign = 'left';
+        if (window.cinemaMode) {
+            await drawBrand(ctx, tY);
+        } else {
+            ctx.font      = '600 ' + BRAND_SIZE + 'px ' + FONT;
+            ctx.fillStyle = 'rgba(255,255,255,0.22)';
+            ctx.textAlign = 'right';
+            ctx.fillText('Movie Roulette', W - PAD, tY + BRAND_SIZE);
+            ctx.textAlign = 'left';
+        }
 
         return canvas;
     }
 
-    async function shareNowWatching() {
-        if (typeof nowWatchingData === 'undefined' || !nowWatchingData || !nowWatchingData.active) return;
-
-        const data = nowWatchingData;
+    function describe(data) {
         const { title, year, tmdb_id, imdb_id } = data;
         const pct = document.getElementById('nw_pct')?.textContent || '';
 
@@ -343,7 +366,14 @@
         if (tmdb_id) lines.push('TMDb: https://www.themoviedb.org/movie/' + tmdb_id);
         if (imdb_id) lines.push('IMDb: https://www.imdb.com/title/'       + imdb_id);
         if (imdb_id) lines.push('Trakt: https://trakt.tv/search/imdb/'    + imdb_id);
-        const shareText = lines.join('\n');
+        return lines.join('\n');
+    }
+
+    async function shareNowWatching() {
+        if (typeof nowWatchingData === 'undefined' || !nowWatchingData || !nowWatchingData.active) return;
+
+        const data = nowWatchingData;
+        const shareText = describe(data);
 
         try {
             const canvas = await buildShareCanvas(data);
@@ -380,6 +410,11 @@
         }
     }
 
-    document.getElementById('nw_share_btn')?.addEventListener('click', shareNowWatching);
+    if (window.cinemaMode) {
+        // The cinema theme shows its own share panel.
+        window.nowWatchingShare = { build: buildShareCanvas, describe: describe };
+    } else {
+        document.getElementById('nw_share_btn')?.addEventListener('click', shareNowWatching);
+    }
 
 }());

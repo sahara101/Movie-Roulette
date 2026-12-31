@@ -1,0 +1,87 @@
+{# The installed app shows the unlit sign while it loads, then switches it on once per launch. #}
+<style>
+        #splash-overlay {
+            position: fixed;
+            inset: 0;
+            z-index: 9999;
+            overflow: hidden;
+            background: {{ splash_background | default('#222222') }};
+            transition: opacity 0.5s ease;
+        }
+        #splash-overlay.fade-out {
+            opacity: 0;
+            pointer-events: none;
+        }
+        #splash-icon {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            /* Same size and position as the unlit sign in the iOS launch image. */
+            width: min(264px, 82vmin);
+            height: min(264px, 82vmin);
+            transition: transform 0.5s ease;
+        }
+        @media (prefers-reduced-motion: no-preference) {
+            #splash-overlay.fade-out #splash-icon { transform: translate(-50%, -50%) scale(1.08); }
+        }
+        /* An open Duo keeps the sign in one pane, clear of the hinge. */
+        [data-duo="book"] #splash-icon { left: calc(var(--duo-start) / 2); }
+        [data-duo="tabletop"] #splash-icon { top: calc(var(--duo-start) / 2); }
+</style>
+<div id="splash-overlay" aria-hidden="true">
+    <img id="splash-icon" src="/static/icons/icon.svg" alt="">
+</div>
+<script>
+(function() {
+    const overlay = document.getElementById('splash-overlay');
+    const icon = document.getElementById('splash-icon');
+    const installed = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // iOS may keep session data after the app is closed, so a launch counts even if the flag is set.
+    const launched = !document.referrer && performance.getEntriesByType('navigation')[0]?.type === 'navigate';
+    if (!installed || (!launched && sessionStorage.getItem('splashShown'))) {
+        const background = getComputedStyle(overlay).backgroundColor;
+        overlay.remove();
+        if (navigator.standalone === false) addLaunchImages(background);
+        return;
+    }
+    // iOS copies these when the app is added to the Home Screen and shows them until the page is ready.
+    function addLaunchImages(background) {
+        const sign = new Image();
+        sign.onload = () => {
+            const short = Math.min(screen.width, screen.height);
+            const long = Math.max(screen.width, screen.height);
+            for (const [orientation, width, height] of [['portrait', short, long], ['landscape', long, short]]) {
+                const canvas = document.createElement('canvas');
+                canvas.width = width * devicePixelRatio;
+                canvas.height = height * devicePixelRatio;
+                const context = canvas.getContext('2d');
+                const size = sign.naturalWidth * devicePixelRatio / 3;
+                context.fillStyle = background;
+                context.fillRect(0, 0, canvas.width, canvas.height);
+                context.drawImage(sign, (canvas.width - size) / 2, (canvas.height - size) / 2, size, size);
+                const link = document.createElement('link');
+                link.rel = 'apple-touch-startup-image';
+                link.media = `screen and (orientation: ${orientation})`;
+                link.href = canvas.toDataURL();
+                document.head.append(link);
+            }
+        };
+        sign.src = '/static/icons/icon.png';
+    }
+    function dismiss() {
+        if (overlay.classList.contains('fade-out')) return;
+        sessionStorage.setItem('splashShown', '1');
+        overlay.classList.add('fade-out');
+        setTimeout(() => overlay.remove(), 500);
+    }
+    // The clap, neon and first turn of the wheel take about 1.7 seconds.
+    const play = () => setTimeout(dismiss, still ? 1000 : 1700);
+    if (icon.complete) play();
+    else icon.addEventListener('load', play);
+    icon.addEventListener('error', dismiss);
+    overlay.addEventListener('click', dismiss);
+    setTimeout(dismiss, 3500);
+})();
+</script>

@@ -83,8 +83,10 @@ class AuthDB:
             except OSError:
                  self.last_load_time = time.time()
             logger.debug("Auth database saved successfully")
+            return True
         except Exception as e:
             logger.error(f"Error saving auth database: {e}")
+            return False
 
     _PBKDF2_ITERATIONS = 260000
 
@@ -190,6 +192,7 @@ class AuthDB:
             'trakt_refresh_token': None,
             'trakt_enabled': False,
             'simkl_access_token': None,
+            'watchlo_api_token': None,
             'tracking_provider': 'none',
             'passkeys': []
         }
@@ -198,7 +201,7 @@ class AuthDB:
                                 'plex_token', 'plex_email', 'jellyfin_token', 'jellyfin_user_id',
                                 'is_plex_owner', 'is_jellyfin_owner', 'is_emby_owner',
                                 'trakt_access_token', 'trakt_refresh_token', 'trakt_enabled',
-                                'simkl_access_token', 'tracking_provider']
+                                'simkl_access_token', 'watchlo_api_token', 'tracking_provider']
         for key, value in kwargs.items():
             if key in allowed_service_keys:
                 user_entry[key] = value
@@ -389,6 +392,7 @@ class AuthDB:
             'trakt_refresh_token': None,
             'trakt_enabled': False,
             'simkl_access_token': None,
+            'watchlo_api_token': None,
             'tracking_provider': 'none'
         }
         self.save_db()
@@ -487,7 +491,7 @@ class AuthDB:
         user = self.managed_users[username]
         allowed_keys = [
             'trakt_access_token', 'trakt_refresh_token', 'trakt_enabled',
-            'simkl_access_token', 'tracking_provider'
+            'simkl_access_token', 'watchlo_api_token', 'tracking_provider'
         ]
         updated = False
 
@@ -624,6 +628,7 @@ class AuthDB:
                 'trakt_refresh_token': user_data.get('trakt_refresh_token'),
                 'trakt_enabled': user_data.get('trakt_enabled', False),
                 'simkl_access_token': user_data.get('simkl_access_token'),
+                'watchlo_api_token': user_data.get('watchlo_api_token'),
                 'tracking_provider': user_data.get(
                     'tracking_provider',
                     'trakt' if user_data.get('trakt_enabled') else 'none'
@@ -697,11 +702,12 @@ class AuthDB:
         if not user:
             logger.warning(f"Cannot set preference for unknown user: {username}")
             return False
-        if 'preferences' not in user:
-            user['preferences'] = {}
-        user['preferences'][key] = value
-        self.save_db()
-        return True
+        previous = user.get('preferences', {})
+        user['preferences'] = {**previous, key: value}
+        if self.save_db():
+            return True
+        user['preferences'] = previous
+        return False
 
     def update_user_data(self, username, data_to_update):
         """Update specific fields for a user."""
@@ -711,7 +717,7 @@ class AuthDB:
         user = self.users[username]
         allowed_keys = [
             'trakt_access_token', 'trakt_refresh_token', 'trakt_enabled',
-            'simkl_access_token', 'tracking_provider'
+            'simkl_access_token', 'watchlo_api_token', 'tracking_provider'
         ]
         updated = False
 

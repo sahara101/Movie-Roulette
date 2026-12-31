@@ -17,13 +17,13 @@ if (typeof bufferDecode === 'undefined' || typeof bufferEncode === 'undefined') 
 
 
 document.addEventListener('DOMContentLoaded', function() {
-    initUserMenu();
-    initMediaMenu();
-    updateMediaMenuHeader();
+    initNavigationMenus();
     checkAuthStatus(); 
     attachLogoutHandler();
     handlePlexCallback();
     initPasskeyLoginButton();
+    // Versions before 6.0 left a copy of the session token here.
+    localStorage.removeItem('plex-auth-token');
 });
 
 function handlePlexCallback() {
@@ -45,85 +45,35 @@ function handlePlexCallback() {
     }
 }
 
-function initUserMenu() {
-    const userMenu = document.querySelector('.user-menu');
-    const userMenuTrigger = document.querySelector('.user-menu-trigger');
-    
-    if (userMenu && userMenuTrigger) {
-        userMenuTrigger.addEventListener('click', function(e) {
-            e.preventDefault();
-            e.stopPropagation();
-            userMenu.classList.toggle('active');
-        });
-        
-        document.addEventListener('click', function(e) {
-            if (userMenu.classList.contains('active') && !userMenu.contains(e.target)) {
-                userMenu.classList.remove('active');
-            }
-        });
-        
-        document.addEventListener('keydown', function(e) {
-            if (e.key === 'Escape' && userMenu.classList.contains('active')) {
-                userMenu.classList.remove('active');
-            }
-        });
-        
-        const menuItems = userMenu.querySelectorAll('.dropdown-item');
-        menuItems.forEach(item => {
-            item.addEventListener('keydown', function(e) {
-                if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    this.click(); 
-                }
-            });
-        });
-
+function initNavigationMenus() {
+    const menus = document.querySelectorAll('.user-menu, .media-menu');
+    function setOpen(menu, open) {
+        menu.classList.toggle('active', open);
+        menu.querySelector('.user-menu-trigger, .media-menu-trigger')?.setAttribute('aria-expanded', String(open));
     }
-}
-
-function initMediaMenu() {
-    const mediaMenu = document.querySelector('.media-menu');
-    const mediaMenuTrigger = document.querySelector('.media-menu-trigger');
-    
-    if (mediaMenu && mediaMenuTrigger) {
-        mediaMenuTrigger.addEventListener('click', function(e) {
-            e.preventDefault();
-            e.stopPropagation();
-            mediaMenu.classList.toggle('active');
+    for (const menu of menus) {
+        const trigger = menu.querySelector('.user-menu-trigger, .media-menu-trigger');
+        if (!trigger) continue;
+        trigger.addEventListener('click', () => {
+            for (const other of menus) if (other !== menu) setOpen(other, false);
+            setOpen(menu, !menu.classList.contains('active'));
         });
-        
-        document.addEventListener('click', function(e) {
-            if (mediaMenu.classList.contains('active') && !mediaMenu.contains(e.target)) {
-                mediaMenu.classList.remove('active');
+        document.addEventListener('click', event => {
+            if (!menu.contains(event.target)) setOpen(menu, false);
+        });
+        document.addEventListener('keydown', event => {
+            if (event.key === 'Escape' && menu.classList.contains('active')) {
+                setOpen(menu, false);
+                trigger.focus();
             }
         });
-        
-        document.addEventListener('keydown', function(e) {
-            if (e.key === 'Escape' && mediaMenu.classList.contains('active')) {
-                mediaMenu.classList.remove('active');
+        menu.addEventListener('keydown', event => {
+            // Buttons already handle Enter and Space. Keep Space support for links.
+            if (event.key === ' ' && event.target.matches('a.dropdown-item')) {
+                event.preventDefault();
+                event.target.click();
             }
         });
-        
-        const menuItems = mediaMenu.querySelectorAll('.dropdown-item');
-        menuItems.forEach(item => {
-            item.addEventListener('keydown', function(e) {
-                if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    this.click(); 
-                }
-            });
-        });
-    }
-}
-
-function updateMediaMenuHeader() {
-    const mediaMenuTrigger = document.querySelector('.media-menu-trigger');
-    if (mediaMenuTrigger) {
-        if (window.location.pathname === '/collections') {
-            mediaMenuTrigger.textContent = 'Collections';
-        } else {
-            mediaMenuTrigger.textContent = 'Movies';
-        }
     }
 }
 
@@ -162,15 +112,11 @@ function attachLogoutHandler() {
 
 function updateAuthUI(authData) {
     const userMenu = document.querySelector('.user-menu');
-    const userName = document.querySelector('.user-name');
-
-    if (!userMenu || !userName) {
-        return;
-   }
+    if (!userMenu) return;
 
     if (authData.authenticated) {
         userMenu.style.display = 'flex';
-        userName.textContent = authData.username;
+        for (const name of userMenu.querySelectorAll('.user-name, .account-name')) name.textContent = authData.username;
 
         const serviceType = authData.service_type;
         const dropdownContent = userMenu.querySelector('.user-dropdown');
@@ -227,6 +173,39 @@ function updateAuthUI(authData) {
 }
 
 
+function restoreAccountFocus() {
+    const more = document.getElementById('moreActions');
+    const trigger = more && !more.hidden ? more : document.querySelector('.user-menu-trigger');
+    trigger?.focus({preventScroll: true});
+}
+
+function focusPasswordDialog(modal, close) {
+    document.querySelector('.user-menu')?.classList.remove('active');
+    document.querySelector('.user-menu-trigger')?.setAttribute('aria-expanded', 'false');
+    modal.classList.remove('hidden');
+    modal.onkeydown = event => {
+        if (event.key === 'Escape') {
+            event.preventDefault();
+            event.stopPropagation();
+            close();
+        }
+        if (event.key === 'Tab') {
+            const focusable = modal.querySelectorAll('button:enabled, input:enabled');
+            const first = focusable[0];
+            const last = focusable[focusable.length - 1];
+            if (event.target === (event.shiftKey ? first : last)) {
+                event.preventDefault();
+                (event.shiftKey ? last : first).focus();
+            }
+        }
+        if (event.key === 'Enter' && event.target.tagName === 'INPUT' && !event.target.form) {
+            event.preventDefault();
+            modal.querySelector('.password-actions button:last-child')?.click();
+        }
+    };
+    modal.querySelector('input')?.focus();
+}
+
 function openChangePasswordModal() {
     fetch('/api/auth/check').then(r => r.json()).then(authData => {
         if (authData.authenticated && authData.service_type !== 'local') {
@@ -235,10 +214,7 @@ function openChangePasswordModal() {
         }
         const modal = document.getElementById('change-password-modal');
         if (modal) {
-            modal.classList.remove('hidden');
-            setTimeout(() => {
-                document.getElementById('current-password').focus();
-            }, 100);
+            focusPasswordDialog(modal, closeChangePasswordModal);
         }
     }).catch(err => console.error("Error re-checking auth before opening password modal:", err));
 }
@@ -247,6 +223,7 @@ function closeChangePasswordModal() {
     const modal = document.getElementById('change-password-modal');
     if (modal) {
         modal.classList.add('hidden');
+        restoreAccountFocus();
         document.getElementById('current-password').value = '';
         document.getElementById('new-password').value = '';
         document.getElementById('confirm-password').value = '';
@@ -326,7 +303,7 @@ function openManagedUserChangePasswordModal() {
     }
 
     const modalHTML = `
-        <div id="managed-user-change-password-modal-dynamic" class="hidden" style="display: flex;"> 
+        <div id="managed-user-change-password-modal-dynamic" class="hidden" role="dialog" aria-label="Change password" aria-modal="true">
             <div class="change-password-content"> 
                 <button id="managed-change-password-close" class="close-button" onclick="closeManagedUserChangePasswordModal()" aria-label="Close change password modal"> 
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
@@ -339,15 +316,15 @@ function openManagedUserChangePasswordModal() {
                     <form id="managed-change-password-form-inner"> 
                         <div class="form-group">
                             <label for="managed-current-password">Current Password</label>
-                            <input type="password" id="managed-current-password" required>
+                            <input type="password" id="managed-current-password" autocomplete="current-password" required>
                         </div>
                         <div class="form-group">
                             <label for="managed-new-password">New Password</label> 
-                            <input type="password" id="managed-new-password" required minlength="6">
+                            <input type="password" id="managed-new-password" autocomplete="new-password" required minlength="6">
                         </div>
                         <div class="form-group">
                             <label for="managed-confirm-password">Confirm New Password</label>
-                            <input type="password" id="managed-confirm-password" required minlength="6">
+                            <input type="password" id="managed-confirm-password" autocomplete="new-password" required minlength="6">
                         </div>
                         <div class="password-actions"> 
                             <button type="button" onclick="closeManagedUserChangePasswordModal()">Cancel</button> 
@@ -362,11 +339,7 @@ function openManagedUserChangePasswordModal() {
     
     const newModal = document.getElementById('managed-user-change-password-modal-dynamic');
     if (newModal) {
-         newModal.classList.remove('hidden');
-         setTimeout(() => {
-             const firstInput = document.getElementById('managed-current-password');
-             if (firstInput) firstInput.focus();
-         }, 100); 
+        focusPasswordDialog(newModal, closeManagedUserChangePasswordModal);
     } else {
         console.error("Failed to find newly created managed password modal with ID #managed-user-change-password-modal-dynamic");
     }
@@ -375,6 +348,7 @@ function openManagedUserChangePasswordModal() {
 function closeManagedUserChangePasswordModal() {
     const modal = document.getElementById('managed-user-change-password-modal-dynamic'); 
     if (modal) {
+        restoreAccountFocus();
         modal.remove();
     }
 }

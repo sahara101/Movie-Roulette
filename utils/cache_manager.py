@@ -4,8 +4,9 @@ import json
 import os
 import re
 import logging
-from threading import Thread, Lock, RLock
+from threading import Event, Thread, Lock, RLock
 from functools import lru_cache
+from .json_store import write_cache
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -45,12 +46,38 @@ def remove_plex_tokens_from_cache(data_dir='/app/data'):
 
 class CacheManager:
     _instances = {}
-    def __init__(self, plex_service, socketio, app, update_interval=600, username=None, service_type=None, plex_user_id=None, user_type='plex'):
+
+    @classmethod
+    def clear_instances(cls):
+        """Release secondary managers when the configured Plex server changes."""
+        for manager in list(cls._instances.values()):
+            manager.stop()
+        cls._instances.clear()
+        cls.get_all_plex_movies.cache_clear()
+
+    @property
+    def retired(self):
+        return self._worker_stop.is_set()
+
+    def publish(self, path, rows):
+        """A response that completed after a server switch must not overwrite its replacement."""
+        with self._worker_lock:
+            if self.retired:
+                return False
+            write_cache(path, rows)
+            self.pending_indexes.discard(path)
+            if path == self.all_movies_cache_path:
+                self.get_all_plex_movies.cache_clear()
+            return True
+
+    def __init__(self, plex_service, socketio, app, update_interval=600, username=None, service_type=None, plex_user_id=None, user_type='plex', *, load_cache=True):
         self.plex_service = plex_service
         self.socketio = socketio
         self.app = app
         self.update_interval = update_interval
         self.running = False
+        self._worker_lock = Lock()
+        self._worker_stop = Event()
         self.is_updating = False
         self.last_update = 0
         self._cache_lock = RLock()
@@ -62,11 +89,16 @@ class CacheManager:
         self.user_type = user_type
 
         self.user_data_dir, self.cache_file_path, self.all_movies_cache_path, self.metadata_cache_path = self._get_cache_paths()
+        # A reconfigured server shares these filenames with its predecessor.
+        # Only trust an index once this manager publishes it successfully.
+        self.pending_indexes = set() if load_cache else {
+            path for path in (self.cache_file_path, self.all_movies_cache_path) if path
+        }
 
         if plex_service and hasattr(plex_service, 'set_cache_manager'):
             plex_service.set_cache_manager(self)
 
-        if self.cache_file_path and os.path.exists(self.cache_file_path):
+        if load_cache and self.cache_file_path and os.path.exists(self.cache_file_path):
             logger.info(f"Loading existing cache into memory from {self.cache_file_path}")
             self._init_memory_cache()
         elif self.cache_file_path:
@@ -211,6 +243,8 @@ class CacheManager:
     def start_cache_build(self):
         """Start the cache building process with progress updates"""
         with self._cache_lock:
+            if self.retired:
+                return
             if self._initializing:
                 logger.info(f"Cache build already in progress for {self.username or self.plex_user_id or 'global'} ({self.user_type}), skipping.")
                 return
@@ -318,7 +352,7 @@ class CacheManager:
             if hasattr(self.plex_service, '_is_coordinated_build'):
                 self.plex_service._is_coordinated_build = False
 
-            if (not self.username or self.username == "admin") and self.user_type == 'plex':
+            if not self.retired and (not self.username or self.username == "admin") and self.user_type == 'plex':
                 logger.info(f"Global cache build for '{self.username or 'global'}' completed for unwatched. Now ensuring all_movies_cache is built.")
                 try:
                     self.cache_all_plex_movies(synchronous=True)
@@ -413,19 +447,12 @@ class CacheManager:
 
             os.makedirs(self.user_data_dir, exist_ok=True)
 
-            temp_all_path = self.all_movies_cache_path + ".tmp"
             try:
-                with open(temp_all_path, 'w') as f:
-                    json.dump(processed_movies, f)
-                os.replace(temp_all_path, self.all_movies_cache_path)
+                if not self.publish(self.all_movies_cache_path, processed_movies):
+                    return
                 logger.info(f"Saved all movies cache for {username} to {self.all_movies_cache_path}")
             except Exception as save_all_err:
-                 logger.error(f"Error saving all movies cache to {self.all_movies_cache_path}: {save_all_err}")
-                 if os.path.exists(temp_all_path):
-                     try:
-                         os.remove(temp_all_path)
-                     except Exception as remove_e:
-                         logger.error(f"Error removing temporary all movies cache file {temp_all_path}: {remove_e}")
+                logger.error(f"Error saving all movies cache to {self.all_movies_cache_path}: {save_all_err}")
 
             unwatched_movies = []
             for i, movie in enumerate(processed_movies):
@@ -489,7 +516,7 @@ class CacheManager:
 
     def _init_memory_cache(self):
         """Initialize in-memory cache from the unwatched movies disk cache, if applicable."""
-        if not self.cache_file_path:
+        if not self.cache_file_path or self.cache_file_path in self.pending_indexes:
             logger.debug(f"Unwatched cache path not defined for {self.username or 'global'} ({self.service_type}), skipping memory cache init from disk.")
             self._movies_memory_cache = []
             return
@@ -507,27 +534,33 @@ class CacheManager:
             self._movies_memory_cache = []
 
     def start(self):
-        """Start the cache manager background thread"""
-        logger.info(f"Starting cache manager background thread for {self.username or 'global'}")
-        self.running = True
-        Thread(target=self._update_loop, daemon=True).start()
-        logger.info("Cache manager background thread started")
+        """Repeated settings saves must not start more than one poller."""
+        with self._worker_lock:
+            if self.running:
+                return
+            # A stopped worker may still be returning from a network call.
+            # Never clear its event when restarting the manager.
+            self._worker_stop = Event()
+            Thread(target=self._update_loop, args=(self._worker_stop,), daemon=True).start()
+            self.running = True
 
     def stop(self):
-        """Stop the cache manager"""
-        self.running = False
+        """Wake a sleeping poller immediately, even for long refresh intervals."""
+        with self._worker_lock:
+            self.running = False
+            self._worker_stop.set()
 
     @lru_cache(maxsize=128)
     def _get_movie_data(self, movie_id):
         """Cached movie data retrieval"""
         return self._movies_memory_cache.get(str(movie_id))
 
-    def _update_loop(self):
+    def _update_loop(self, stop_event):
         """Background thread that periodically checks for changes"""
         logger.info(f"Update loop started for {self.username or 'global'}")
         from datetime import datetime, timedelta
 
-        while self.running:
+        while not stop_event.is_set():
             try:
                 current_time = time.time()
                 time_since_last_update = current_time - self.last_update
@@ -537,6 +570,8 @@ class CacheManager:
                 if self.cache_file_path and os.path.exists(self.cache_file_path) and (time_since_last_update >= self.update_interval):
                     logger.info(f"Update interval reached, checking for changes for {self.username or 'global'}")
                     with self._cache_lock:
+                        if stop_event.is_set():
+                            return
                         self.check_for_changes()
 
                 self.last_update = time.time()
@@ -545,19 +580,11 @@ class CacheManager:
                 next_check_time = datetime.now() + timedelta(seconds=self.update_interval)
                 logger.debug(f"Next update check for {self.username or 'global'} scheduled around: {next_check_time.strftime('%H:%M:%S')}")
 
-                sleep_interval = min(60, time_to_next_update)
-                for _ in range(int(time_to_next_update / sleep_interval)):
-                    if not self.running:
-                        break
-                    time.sleep(sleep_interval)
-
-                remaining_time = time_to_next_update % sleep_interval
-                if remaining_time > 0 and self.running:
-                    time.sleep(remaining_time)
+                stop_event.wait(time_to_next_update)
 
             except Exception as e:
                 logger.error(f"Error in update loop: {e}", exc_info=True)
-                time.sleep(5)
+                stop_event.wait(5)
 
     def check_for_changes(self):
         """Check for changes in the Plex library and update Plex caches if needed."""
@@ -586,6 +613,7 @@ class CacheManager:
             logger.info(f"Starting to check for library changes for {self.username or 'global'}...")
             self.is_updating = True
 
+            self.plex_service.reconnect_user()
             self.cache_all_plex_movies()
 
             current_unwatched = set()
@@ -615,6 +643,8 @@ class CacheManager:
             newly_watched = cached_unwatched - current_unwatched
             newly_unwatched = current_unwatched - cached_unwatched
 
+            if self.retired:
+                return
             if newly_watched or newly_unwatched:
                 logger.info(f"Found {len(newly_watched)} newly watched and {len(newly_unwatched)} newly unwatched movies")
 
@@ -771,34 +801,22 @@ class CacheManager:
 
     def _save_cache_to_disk(self):
         """Save the current in-memory unwatched movies cache to disk, if applicable."""
-        if not self.cache_file_path:
+        if not self.cache_file_path or self.retired:
             logger.debug(f"Unwatched cache path not defined for {self.username or 'global'} ({self.service_type}), skipping save cache to disk.")
             return
 
-        temp_path = None
         try:
             os.makedirs(self.user_data_dir, exist_ok=True)
-            temp_path = self.cache_file_path + ".tmp"
             with self._cache_lock:
                 cache_data_to_save = list(self._movies_memory_cache)
-
-            with open(temp_path, 'w') as f:
-                json.dump(cache_data_to_save, f)
-
-            os.replace(temp_path, self.cache_file_path)
-
-            logger.info(f"Saved {len(cache_data_to_save)} movies to disk cache: {self.cache_file_path}")
+            if self.publish(self.cache_file_path, cache_data_to_save):
+                logger.info(f"Saved {len(cache_data_to_save)} movies to disk cache: {self.cache_file_path}")
         except Exception as e:
             logger.error(f"Error saving cache to disk {self.cache_file_path}: {e}")
-            if temp_path and os.path.exists(temp_path):
-                try:
-                    os.remove(temp_path)
-                except Exception as remove_e:
-                    logger.error(f"Error removing temporary cache file {temp_path}: {remove_e}")
 
     def cache_all_plex_movies(self, synchronous=False):
         """Cache all movies (watched and unwatched) for Plex, if applicable."""
-        if not self.all_movies_cache_path:
+        if not self.all_movies_cache_path or self.retired:
             logger.debug(f"All movies cache path not defined for {self.username or 'global'} ({self.user_type}), skipping cache_all_plex_movies.")
             return
 
@@ -850,10 +868,8 @@ class CacheManager:
                 if self.username:
                     os.makedirs(os.path.dirname(self.all_movies_cache_path), exist_ok=True)
 
-                temp_path = f"{self.all_movies_cache_path}.tmp"
-                with open(temp_path, 'w') as f:
-                    json.dump(processed_movies, f)
-                os.replace(temp_path, self.all_movies_cache_path)
+                if not self.publish(self.all_movies_cache_path, processed_movies):
+                    return
 
                 logger.info(f"Successfully cached {len(processed_movies)} total Plex movies for {self.username or 'global'}")
             except Exception as e:
@@ -870,7 +886,7 @@ class CacheManager:
     @lru_cache(maxsize=1)
     def get_all_plex_movies(self):
         """Get all movies (watched and unwatched) from cache with caching"""
-        if not self.all_movies_cache_path:
+        if not self.all_movies_cache_path or self.all_movies_cache_path in self.pending_indexes:
             logger.debug(f"All movies cache path not defined for {self.username or 'global'} ({self.service_type}), cannot get all plex movies.")
             return []
 

@@ -366,9 +366,9 @@
 /* Tracking Provider Selector */
 .tracking-provider-control {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 6px;
-    width: min(100%, 460px);
+    width: min(100%, 560px);
     padding: 6px;
     border: 1px solid #4A4C51;
     border-radius: 10px;
@@ -525,6 +525,7 @@ body.heroui-theme .tracking-provider-option.active .tracking-provider-state {
 
 @media (max-width: 640px) {
     .tracking-provider-control {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
         width: 100%;
         gap: 4px;
         padding: 4px;
@@ -554,6 +555,44 @@ body.heroui-theme .tracking-provider-option.active .tracking-provider-state {
 
 .simkl-integration-wrapper .trakt-connect-button.connected {
     background-color: #2EA043;
+}
+
+.watchlo-integration-wrapper .trakt-connect-button:not(.connected) {
+    background-color: #C93A2B;
+}
+
+.watchlo-integration-wrapper .trakt-connect-button:not(.connected):hover {
+    background-color: #DC4938;
+}
+
+.watchlo-token-dialog a {
+    color: #FFBF47;
+}
+
+.watchlo-token-dialog label {
+    color: #EAEAEC;
+    font-weight: 600;
+}
+
+.watchlo-token-dialog .setting-input {
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.watchlo-token-error {
+    color: #FFABA9;
+    line-height: 1.4;
+}
+
+.watchlo-token-error:not(:empty) {
+    margin-top: 10px;
+}
+
+/* The orange mark disappears on the gold button of the selected provider. */
+.tracking-provider-option.active .tracking-provider-logo[src*="watchlo"] {
+    padding: 2px;
+    border-radius: 4px;
+    background: #17181C;
 }
 
 .simkl-pin-dialog,
@@ -706,6 +745,44 @@ body.heroui-theme .tracking-provider-option.active .tracking-provider-state {
     color: #E5A00D;
     font-size: 1.1em;
 }
+
+/* Apple TV discovery and pairing */
+.settings-page .apple-tv-entry { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; margin: 14px 0 0; }
+.settings-page .apple-tv-current { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.settings-page .apple-tv-current .tv-name { white-space: normal; }
+.settings-page .apple-tv-current .setting-description { margin: 3px 0 0; }
+dialog.apple-tv-panel {
+    width: min(94%, 490px); max-width: none; max-height: 92dvh; margin: auto;
+    background: var(--panel, #1a1b20); color: var(--text, #faf9f7); text-align: left;
+    padding: clamp(18px, 4vw, 26px); box-sizing: border-box; border: 1px solid #ffffff24;
+    border-radius: 18px; box-shadow: 0 30px 90px #0008; overflow: auto; overscroll-behavior: contain;
+}
+.apple-tv-panel::backdrop { background: #07080bd4; backdrop-filter: blur(7px); }
+.apple-tv-panel h2 { display: flex; align-items: center; gap: 12px; margin: 0; font-size: 23px; line-height: 1.25; overflow-wrap: anywhere; }
+.apple-tv-panel h2 i { color: var(--gold, #ffbf47); }
+.apple-tv-panel h3 { font-size: 15px; margin: 0; }
+.apple-tv-panel p, .apple-tv-panel label span, .apple-tv-devices span { color: var(--muted, #b6b7c1); font-size: 14px; line-height: 1.5; font-weight: 450; margin: 8px 0 0; }
+.apple-tv-panel p:empty { display: none; }
+.apple-tv-panel label { display: block; font-size: 15px; margin: 20px 0 7px; font-weight: 630; }
+.apple-tv-panel .setting-input { width: 100%; min-height: 44px; margin: 0; box-sizing: border-box; }
+.apple-tv-panel .apple-tv-pin input { font-size: 24px; text-align: center; letter-spacing: .35em; }
+.apple-tv-panel [role="alert"] { color: #ffaba9; margin-top: 18px; }
+.apple-tv-panel button {
+    min-height: 44px; margin: 0; font: inherit; font-size: 14px; font-weight: 650;
+    border: 1px solid #ffffff30; background: #ffffff0b; color: inherit; border-radius: 10px;
+    padding: 8px 16px; height: auto; cursor: pointer;
+}
+.apple-tv-panel button:hover:not(:disabled) { border-color: var(--gold, #ffbf47); }
+.apple-tv-panel button:disabled { opacity: .55; cursor: default; }
+.apple-tv-heading, .apple-tv-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.apple-tv-heading { justify-content: space-between; margin-top: 17px; }
+.apple-tv-panel .apple-tv-rescan { color: var(--gold, #ffbf47); background: transparent; padding: 6px 0; border: 0; }
+.apple-tv-devices:not(:empty) { display: grid; gap: 8px; max-height: 27dvh; padding: 4px; overflow-y: auto; margin: 8px -4px 0; }
+.apple-tv-devices button { display: grid; min-width: 0; text-align: left; overflow-wrap: anywhere; }
+.apple-tv-devices button span { margin-top: 2px; font-size: 13px; }
+.apple-tv-devices [aria-pressed=true] { border-color: var(--gold, #ffbf47); background: #ffbf4714; }
+.apple-tv-actions { justify-content: flex-end; margin-top: 24px; }
+.apple-tv-panel .apple-tv-primary { background: var(--gold, #ffbf47); color: #20170d; border: 0; }
 
 /* Dialog Styles */
 .trakt-confirm-dialog,
@@ -2505,6 +2582,44 @@ body.heroui-theme .cache-service-card {
 body.heroui-theme .cache-service-card:hover {
     background: rgba(255, 255, 255, 0.07);
     border-color: var(--border-hover);
+}
+
+body.heroui-theme .tv-entry {
+    background: rgba(255, 255, 255, 0.04);
+    border-color: var(--border);
+    border-radius: var(--radius-sm);
+}
+
+body.heroui-theme .tv-entry:hover {
+    border-color: var(--border-hover);
+}
+
+body.heroui-theme .tv-action {
+    padding: 8px 13px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+}
+
+body.heroui-theme .tv-action.edit {
+    background: var(--surface);
+    border-color: var(--border);
+    color: var(--text-primary);
+}
+
+body.heroui-theme .tv-action.edit:hover {
+    background: var(--surface-hover);
+    border-color: var(--border-hover);
+}
+
+body.heroui-theme .tv-action.delete {
+    background: rgba(244, 63, 94, 0.15);
+    border-color: rgba(244, 63, 94, 0.3);
+    color: #fda4af;
+}
+
+body.heroui-theme .tv-action.delete:hover {
+    background: rgba(244, 63, 94, 0.25);
+    border-color: rgba(244, 63, 94, 0.5);
 }
 
 body.heroui-theme .cache-card-name {

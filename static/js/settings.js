@@ -10,10 +10,11 @@ document.addEventListener('DOMContentLoaded', function() {
         env_controlled: false,
         providers: {
             trakt: { connected: false, configured: true, env_controlled: false },
-            simkl: { connected: false, configured: false, env_controlled: false }
+            simkl: { connected: false, configured: false, env_controlled: false },
+            watchlo: { connected: false, configured: true, env_controlled: false }
         }
     };
-    const isHeroUI = document.body.classList.contains('heroui-theme');
+    const isCinema = document.body.classList.contains('cinema-mode');
 
     const HEROUI_SERVICE_LOGOS = {
         'Plex Configuration':     { service: 'plex',     logo: '/static/logos/plex.svg' },
@@ -69,28 +70,42 @@ document.addEventListener('DOMContentLoaded', function() {
         return obj;
     }
 
-    window.showMessage = function(message) {
-        const messageDiv = document.createElement('div');
-        messageDiv.className = 'info-message';
-        messageDiv.textContent = message;
-        settingsRoot.insertBefore(messageDiv, settingsRoot.firstChild);
-        setTimeout(() => messageDiv.remove(), 3000);
+    // Keep both live regions mounted. A second save must not obscure an error.
+    const notice = document.getElementById('settingsNotice');
+    const problem = document.getElementById('settingsError');
+    let noticeTimer;
+    function showNotice(message, kind) {
+        clearTimeout(noticeTimer);
+        notice.dataset.kind = kind;
+        notice.textContent = message;
+        noticeTimer = setTimeout(() => { notice.textContent = ''; }, kind === 'success' ? 2600 : 5000);
+    }
+    window.showMessage = message => showNotice(message, 'info');
+    window.showSuccess = message => showNotice(message, 'success');
+    window.showError = message => {
+        notice.textContent = '';
+        problem.textContent = message;
+        problem.parentElement.classList.add('visible');
+    };
+    problem.nextElementSibling.addEventListener('click', () => {
+        problem.textContent = '';
+        problem.parentElement.classList.remove('visible');
+    });
+
+    function saveLabel(key) {
+        const labels = {
+            'plex.token': 'Plex token',
+            'plex.movie_libraries': 'Movie libraries',
+            'seerr.api_key': 'Seerr API key',
+            'ombi.api_key': 'Ombi API key',
+            'clients.tvs.blacklist.mac_addresses': 'TV blacklist'
+        };
+        return labels[key] || fieldsByKey.get(key)?.label.replace(/^Enable /, '') || 'TV';
     }
 
-    window.showError = function(message) {
-        const error = document.createElement('div');
-        error.className = 'error-message';
-        error.textContent = message;
-        settingsRoot.insertBefore(error, settingsRoot.firstChild);
-        setTimeout(() => error.remove(), 3000);
-    }
-
-    window.showSuccess = function(message) {
-        const success = document.createElement('div');
-        success.className = 'success-message';
-        success.textContent = message;
-        settingsRoot.insertBefore(success, settingsRoot.firstChild);
-        setTimeout(() => success.remove(), 3000);
+    function saved(key, value) {
+        const label = saveLabel(key);
+        showSuccess(typeof value === 'boolean' ? `${label} ${value ? 'on' : 'off'}` : `${label} saved`);
     }
 
     function createInput(type, value, disabled, onChange, placeholder = '') {
@@ -107,27 +122,44 @@ document.addEventListener('DOMContentLoaded', function() {
             input.placeholder = placeholder;
         }
 
-        if (!disabled) {
-            input.addEventListener('change', (e) => {
-                const newVal = e.target.value;
+        if (!disabled && onChange) {
+            input.addEventListener('change', async () => {
+                const newVal = input.value;
                 if (newVal === '' && value === '***') return;
-                onChange(newVal);
+                const ok = await onChange(newVal);
+                if (input.value !== newVal) return;
+                if (ok === false) input.setAttribute('aria-invalid', 'true');
+                else input.removeAttribute('aria-invalid');
             });
         }
         return input;
     }
 
     function createToggle(checked, disabled, isEnvEnabled, onChange) {
-        const toggle = document.createElement('div');
-        toggle.className = `toggle ${(checked || isEnvEnabled) ? 'active' : ''} ${disabled ? 'disabled' : ''}`;
-
+        const toggle = document.createElement('button');
+        toggle.type = 'button';
+        toggle.className = 'toggle';
+        toggle.setAttribute('role', 'switch');
+        function setChecked(value) {
+            toggle.classList.toggle('active', value);
+            toggle.setAttribute('aria-checked', String(value));
+        }
+        setChecked(Boolean(checked || isEnvEnabled));
+        toggle.disabled = Boolean(disabled);
         if (!disabled) {
-            toggle.addEventListener('click', () => {
-                toggle.classList.toggle('active');
-                onChange(toggle.classList.contains('active'));
+            toggle.addEventListener('click', async () => {
+                if (toggle.hasAttribute('aria-busy')) return;
+                const next = !toggle.classList.contains('active');
+                toggle.setAttribute('aria-busy', 'true');
+                setChecked(next);
+                try {
+                    if (await onChange(next) === false) setChecked(!next);
+                } finally {
+                    toggle.removeAttribute('aria-busy');
+                }
             });
         } else {
-            toggle.style.pointerEvents = 'none';
+            toggle.classList.add('disabled');
             toggle.title = 'This setting is controlled by environment variables';
         }
 
@@ -138,7 +170,7 @@ document.addEventListener('DOMContentLoaded', function() {
     	try {
             if (currentOverrides && getNestedValue(currentOverrides, key)) {
             	showError('Cannot modify environment-controlled setting');
-            	return;
+                return false;
             }
 
             if (key.includes('poster_users') && typeof value === 'string') {
@@ -163,9 +195,7 @@ document.addEventListener('DOMContentLoaded', function() {
             const csrfToken = getCsrfToken(); 
 
             if (!csrfToken) {
-                console.error("[handleSettingChange] CSRF Token is missing!");
-                showError("CSRF Token missing. Please refresh the page.");
-                return; 
+                throw new Error('Please refresh the page before saving.');
             }
 
             const response = await fetch(`/api/settings/${category}`, {
@@ -177,12 +207,10 @@ document.addEventListener('DOMContentLoaded', function() {
             	body: JSON.stringify(updateData)
             });
 
-            if (!response.ok) {
-            	const errorData = await response.json();
-            	throw new Error(errorData.message || 'Failed to update setting');
+            const result = await response.json().catch(() => null);
+            if (!response.ok || !result || result.status === 'error') {
+                throw new Error(result?.message || result?.error || 'Check your connection and try again.');
             }
-
-            const result = await response.json();
             
             if (result.status === 'redirect') {
                 showMessage(result.message || 'Redirecting to setup page...');
@@ -192,8 +220,11 @@ document.addEventListener('DOMContentLoaded', function() {
                 return;
             }
             
-            if (!silent) showSuccess('Setting updated successfully');
+            if (!silent) saved(key, value);
             setNestedValue(currentSettings, key, value);
+            if (key === 'tmdb.enabled' && contentContainer.dataset.tab === 'integrations') {
+                loadTabContent('integrations');
+            }
 
             if (key === 'features.poster_display.mode') {
             	const preferredUserContainer = document.querySelector('.preferred-user-wrapper')?.parentElement;
@@ -210,25 +241,22 @@ document.addEventListener('DOMContentLoaded', function() {
                 }
             }
 
-	    } catch (error) {
-            console.error('Error updating setting:', error);
-            showError(error.message || 'Failed to update setting');
-    	}
+	        return true;
+        } catch (error) {
+            showError(`Couldn’t save ${saveLabel(key)}. ${error.message}`);
+            return false;
+        }
     }
 
     async function saveUserPreference(key, value) {
         try {
-            const csrfToken = getCsrfToken();
-            const response = await fetch('/api/user/preferences', {
-                method: 'PUT',
-                headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
-                body: JSON.stringify({ [key]: value })
-            });
-            if (!response.ok) throw new Error('Failed to save preference');
-            if (window.userPreferences) window.userPreferences[key] = value;
-            showSuccess('Setting updated successfully');
+            await saveViewerChoice(key, value);
+            window.userPreferences = { ...window.userPreferences, [key]: value };
+            saved(`features.${key}`, value);
+            return true;
         } catch (error) {
-            showError(error.message || 'Failed to save preference');
+            showError(`Couldn’t save ${saveLabel(`features.${key}`)}. ${error.message}`);
+            return false;
         }
     }
 
@@ -357,7 +385,7 @@ document.addEventListener('DOMContentLoaded', function() {
                         codeDialog.remove();
                         await refreshTrackingStatus();
                         sessionStorage.setItem('collections_force_refresh', '1');
-                        loadTabContent('integrations');
+                        redrawTracking();
                         return;
                     }
                     if (response.status !== 202) {
@@ -425,7 +453,7 @@ document.addEventListener('DOMContentLoaded', function() {
                         checkConnectionStatus();
                         await refreshTrackingStatus();
                         sessionStorage.setItem('collections_force_refresh', '1');
-                        loadTabContent('integrations');
+                        redrawTracking();
                     }
                 } catch (error) {
                     showError(error.message || 'Failed to disconnect from Trakt');
@@ -501,7 +529,8 @@ document.addEventListener('DOMContentLoaded', function() {
     const TRACKING_SETUP_REQUIREMENTS = { trakt: 'Client Secret', simkl: 'Client ID' };
     const TRACKING_PROVIDER_LOGOS = {
         trakt: '/static/logos/trakt_logo.svg',
-        simkl: '/static/logos/simkl_logo.svg'
+        simkl: '/static/logos/simkl_logo.svg',
+        watchlo: '/static/logos/watchlo_logo.png'
     };
 
     function getTrackingOptionState(value, isActive) {
@@ -519,7 +548,7 @@ document.addEventListener('DOMContentLoaded', function() {
         if (!provider.connected) {
             return { text: 'Not connected', icon: 'fa-regular fa-circle', className: '' };
         }
-        // Both providers can hold tokens at once, but only the selected one tracks anything.
+        // Every provider can hold a token at once, but only the selected one tracks anything.
         return isActive
             ? { text: 'Active', icon: 'fa-solid fa-circle', className: 'is-connected' }
             : { text: 'Signed in', icon: 'fa-regular fa-circle', className: '' };
@@ -534,7 +563,8 @@ document.addEventListener('DOMContentLoaded', function() {
         [
             { value: 'none', label: 'None' },
             { value: 'trakt', label: 'Trakt' },
-            { value: 'simkl', label: 'Simkl' }
+            { value: 'simkl', label: 'SIMKL' },
+            { value: 'watchlo', label: 'Watchlo' }
         ].forEach(option => {
             const isActive = trackingStatus.provider === option.value;
             const state = getTrackingOptionState(option.value, isActive);
@@ -591,10 +621,10 @@ document.addEventListener('DOMContentLoaded', function() {
                     await refreshTrackingStatus();
                     sessionStorage.setItem('collections_force_refresh', '1');
                     showSuccess(`Tracking provider changed to ${trackingStatus.provider_label}`);
-                    loadTabContent('integrations');
+                    redrawTracking();
                 } catch (error) {
                     showError(error.message || 'Failed to change tracking provider');
-                    loadTabContent('integrations');
+                    redrawTracking();
                 }
             });
             control.appendChild(button);
@@ -623,7 +653,7 @@ document.addEventListener('DOMContentLoaded', function() {
             if (loading) {
                 button.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Processing...';
             } else {
-                button.innerHTML = `<i class="fa-solid fa-${state.connected ? 'plug-circle-xmark' : 'plug'}"></i> ${state.connected ? 'Disconnect from Simkl' : 'Connect Simkl Account'}`;
+                button.innerHTML = `<i class="fa-solid fa-${state.connected ? 'plug-circle-xmark' : 'plug'}"></i> ${state.connected ? 'Disconnect from SIMKL' : 'Connect SIMKL Account'}`;
             }
         };
 
@@ -639,7 +669,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 showSuccess('Successfully disconnected from Simkl');
                 await refreshTrackingStatus();
                 sessionStorage.setItem('collections_force_refresh', '1');
-                loadTabContent('integrations');
+                redrawTracking();
             } catch (error) {
                 showError(error.message || 'Failed to disconnect Simkl');
                 updateButton(false);
@@ -697,7 +727,7 @@ document.addEventListener('DOMContentLoaded', function() {
                             showSuccess('Successfully connected to Simkl');
                             await refreshTrackingStatus();
                             sessionStorage.setItem('collections_force_refresh', '1');
-                            loadTabContent('integrations');
+                            redrawTracking();
                             return;
                         }
                         if (pollResponse.status !== 202) {
@@ -733,11 +763,116 @@ document.addEventListener('DOMContentLoaded', function() {
         updateButton(false);
     }
 
+    function createWatchloIntegration(container) {
+        const state = trackingStatus.providers?.watchlo || {};
+        const wrapper = document.createElement('div');
+        wrapper.className = 'trakt-integration-wrapper watchlo-integration-wrapper';
+        const button = document.createElement('button');
+        button.type = 'button';
+
+        const updateButton = (loading = false) => {
+            button.disabled = Boolean(loading || state.env_controlled);
+            button.className = `trakt-connect-button${state.connected ? ' connected' : ''}${loading ? ' loading' : ''}`;
+            button.innerHTML = loading
+                ? '<i class="fa-solid fa-spinner fa-spin"></i> Processing...'
+                : `<i class="fa-solid fa-${state.connected ? 'plug-circle-xmark' : 'plug'}"></i> ${state.connected ? 'Disconnect from Watchlo' : 'Connect Watchlo Account'}`;
+        };
+
+        const post = async (path, body = {}) => {
+            const response = await fetch(path, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
+                body: JSON.stringify(body)
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(data.error || 'Could not reach Movie Roulette. Try again.');
+        };
+
+        const finish = async message => {
+            showSuccess(message);
+            await refreshTrackingStatus();
+            sessionStorage.setItem('collections_force_refresh', '1');
+            redrawTracking();
+        };
+
+        const disconnect = async () => {
+            updateButton(true);
+            try {
+                await post('/watchlo/disconnect');
+                await finish('Successfully disconnected from Watchlo');
+            } catch (error) {
+                showError(error.message);
+                updateButton(false);
+            }
+        };
+
+        const connect = () => {
+            const dialog = document.createElement('div');
+            dialog.className = 'trakt-confirm-dialog';
+            dialog.innerHTML = `
+                <form class="dialog-content watchlo-token-dialog" role="dialog" aria-modal="true" aria-labelledby="watchloTitle">
+                    <h3 id="watchloTitle">Connect to Watchlo</h3>
+                    <p>In Watchlo, open <a href="https://watchlo.tv/settings?modal=api-tokens" target="_blank" rel="noopener">Settings, API tokens</a> and create a token. <strong>Read only</strong> access is enough.</p>
+                    <div class="input-group">
+                        <label for="watchloToken">API token</label>
+                        <input type="password" id="watchloToken" class="setting-input" placeholder="wlo_..." autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="watchloError" required>
+                    </div>
+                    <div class="watchlo-token-error" id="watchloError" role="alert"></div>
+                    <div class="dialog-buttons">
+                        <button type="button" class="cancel-button">Cancel</button>
+                        <button type="submit" class="submit-button">Connect</button>
+                    </div>
+                </form>`;
+            const input = dialog.querySelector('input');
+            const errorText = dialog.querySelector('.watchlo-token-error');
+            const submit = dialog.querySelector('.submit-button');
+            const close = () => {
+                dialog.remove();
+                button.focus();
+            };
+            dialog.querySelector('.cancel-button').addEventListener('click', close);
+            dialog.addEventListener('keydown', event => {
+                if (event.key === 'Escape') close();
+            });
+            dialog.addEventListener('submit', async event => {
+                event.preventDefault();
+                submit.disabled = true;
+                submit.textContent = 'Connecting...';
+                errorText.textContent = '';
+                try {
+                    await post('/watchlo/connect', { token: input.value.trim() });
+                    dialog.remove();
+                    await finish('Successfully connected to Watchlo');
+                } catch (error) {
+                    errorText.textContent = error.message;
+                    submit.disabled = false;
+                    submit.textContent = 'Connect';
+                    input.focus();
+                }
+            });
+            document.body.appendChild(dialog);
+            input.focus();
+        };
+
+        button.addEventListener('click', () => state.connected ? disconnect() : connect());
+        wrapper.appendChild(button);
+        if (state.env_controlled) {
+            const note = document.createElement('div');
+            note.className = 'env-override';
+            note.textContent = 'Set by environment variable';
+            wrapper.appendChild(note);
+        }
+        container.appendChild(wrapper);
+        updateButton(false);
+    }
+
     function renderTrackingConnection(container) {
         if (trackingStatus.provider === 'trakt') {
             createTraktIntegration(container);
         } else if (trackingStatus.provider === 'simkl') {
             createSimklIntegration(container);
+        } else if (trackingStatus.provider === 'watchlo') {
+            createWatchloIntegration(container);
         } else {
             const empty = document.createElement('div');
             empty.className = 'setting-description tracking-empty-state';
@@ -750,59 +885,49 @@ document.addEventListener('DOMContentLoaded', function() {
     	const section = document.createElement('div');
     	section.className = 'settings-section';
 
-        if (isHeroUI) {
-            const svcData = HEROUI_SERVICE_LOGOS[title];
-            if (svcData) {
-                section.dataset.service = svcData.service;
-                const isEnabled = Boolean(getNestedValue(settings, `${svcData.service}.enabled`));
-                const headerDiv = document.createElement('div');
-                headerDiv.className = 'section-service-header';
-                const logoImg = document.createElement('img');
-                logoImg.src = svcData.logo;
-                logoImg.className = 'section-service-logo';
-                logoImg.alt = '';
-                const headerInfo = document.createElement('div');
-                headerInfo.className = 'section-header-info';
-                const h2 = document.createElement('h2');
-                h2.textContent = title.replace(' Configuration', '');
-                headerInfo.appendChild(h2);
-                const badge = document.createElement('span');
-                badge.className = `section-status-badge ${isEnabled ? 'badge-active' : 'badge-inactive'}`;
-                badge.textContent = isEnabled ? 'Active' : 'Inactive';
-                headerInfo.appendChild(badge);
-                headerDiv.appendChild(logoImg);
-                headerDiv.appendChild(headerInfo);
-                const credentialsFn = {
-                    plex:     () => ({ service: 'plex',     url: getNestedValue(currentSettings, 'plex.url'),      token:   getNestedValue(currentSettings, 'plex.token') }),
-                    jellyfin: () => ({ service: 'jellyfin', url: getNestedValue(currentSettings, 'jellyfin.url'),   api_key: getNestedValue(currentSettings, 'jellyfin.api_key') }),
-                    emby:     () => ({ service: 'emby',     url: getNestedValue(currentSettings, 'emby.url'),       api_key: getNestedValue(currentSettings, 'emby.api_key') }),
-                }[svcData.service];
-                if (credentialsFn) {
-                    headerDiv.appendChild(renderServiceTestButton(svcData.service, credentialsFn));
-                }
-                section.appendChild(headerDiv);
-            } else {
-                const h2 = document.createElement('h2');
-                h2.textContent = title;
-                section.appendChild(h2);
+        const svcData = HEROUI_SERVICE_LOGOS[title];
+        if (svcData) {
+            section.dataset.service = svcData.service;
+            const isEnabled = Boolean(getNestedValue(settings, `${svcData.service}.enabled`));
+            const headerDiv = document.createElement('div');
+            headerDiv.className = 'section-service-header';
+            const logoImg = document.createElement('img');
+            logoImg.src = svcData.logo;
+            logoImg.className = 'section-service-logo';
+            logoImg.alt = '';
+            const headerInfo = document.createElement('div');
+            headerInfo.className = 'section-header-info';
+            const h2 = document.createElement('h2');
+            h2.textContent = title.replace(' Configuration', '');
+            headerInfo.appendChild(h2);
+            const badge = document.createElement('span');
+            badge.className = `section-status-badge ${isEnabled ? 'badge-active' : 'badge-inactive'}`;
+            badge.textContent = isEnabled ? 'Active' : 'Inactive';
+            headerInfo.appendChild(badge);
+            headerDiv.appendChild(logoImg);
+            headerDiv.appendChild(headerInfo);
+            const credentialsFn = {
+                plex:     () => ({ service: 'plex',     url: getNestedValue(currentSettings, 'plex.url'),      token:   getNestedValue(currentSettings, 'plex.token') }),
+                jellyfin: () => ({ service: 'jellyfin', url: getNestedValue(currentSettings, 'jellyfin.url'),   api_key: getNestedValue(currentSettings, 'jellyfin.api_key') }),
+                emby:     () => ({ service: 'emby',     url: getNestedValue(currentSettings, 'emby.url'),       api_key: getNestedValue(currentSettings, 'emby.api_key') }),
+            }[svcData.service];
+            if (credentialsFn) {
+                headerDiv.appendChild(renderServiceTestButton(svcData.service, credentialsFn));
             }
+            section.appendChild(headerDiv);
         } else {
-            const titleElem = document.createElement('h2');
-            titleElem.textContent = title;
-            section.appendChild(titleElem);
+            const h2 = document.createElement('h2');
+            h2.textContent = title;
+            section.appendChild(h2);
         }
 
-        const fieldsBody = isHeroUI ? document.createElement('div') : null;
-        if (fieldsBody) {
-            fieldsBody.className = 'section-fields-body';
-            section.appendChild(fieldsBody);
-        }
-
-        let fieldsParent = isHeroUI ? fieldsBody : section;
-        const sectionBaseParent = fieldsParent;
+        const fieldsBody = document.createElement('div');
+        fieldsBody.className = 'section-fields-body';
+        section.appendChild(fieldsBody);
+        let fieldsParent = fieldsBody;
         let currentGroupName = null;
 
-    	fields.forEach(async field => {
+        fields.forEach(field => {
             if (field.adminOnly && !window.isAdminUser) return;
 
             if (title === 'General Features' && field.group && field.group !== currentGroupName) {
@@ -813,12 +938,13 @@ document.addEventListener('DOMContentLoaded', function() {
                 groupTitleEl.className = 'feature-group-title';
                 groupTitleEl.textContent = currentGroupName;
                 groupEl.appendChild(groupTitleEl);
-                sectionBaseParent.appendChild(groupEl);
+                fieldsBody.appendChild(groupEl);
                 fieldsParent = groupEl;
             }
 
             const fieldContainer = document.createElement('div');
             fieldContainer.className = 'setting-field';
+            fieldContainer.dataset.setting = field.key;
 
             const label = document.createElement('label');
             label.textContent = field.label;
@@ -897,9 +1023,8 @@ document.addEventListener('DOMContentLoaded', function() {
             }
 
             const prefKey = field.userPref ? field.key.split('.').pop() : null;
-            const value = (field.userPref && window.userPreferences !== null)
-                ? window.userPreferences[prefKey]
-                : getNestedValue(settings, field.key);
+            const value = field.key === 'appearance.side_navigation' ? window.cinemaNavigation.enabled
+                : window.userPreferences?.[prefKey] ?? getNestedValue(settings, field.key);
             let isOverridden = getNestedValue(envOverrides, field.key);
 
             const isIntegrationToggle = (
@@ -941,7 +1066,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
             let isEnvEnabled = false;
             const isServiceToggle = field.key === 'plex.enabled' || field.key === 'jellyfin.enabled' || field.key === 'emby.enabled';
-            const isClientToggle = field.key === 'clients.apple_tv.enabled'
+            const isClientToggle = field.key === 'clients.apple_tv.enabled';
 
             if (isServiceToggle || isClientToggle || isIntegrationToggle) {
             	switch (field.key) {
@@ -992,7 +1117,11 @@ document.addEventListener('DOMContentLoaded', function() {
             	});
 
             	if (!isOverridden) {
-                    select.addEventListener('change', (e) => handleSettingChange(field.key, e.target.value));
+                    select.addEventListener('change', async () => {
+                        const next = select.value;
+                        const saved = await handleSettingChange(field.key, next);
+                        if (!saved && select.value === next) select.value = String(getNestedValue(settings, field.key));
+                    });
             	}
             	fieldContainer.appendChild(select);
             	if (isOverridden) {
@@ -1028,12 +1157,13 @@ document.addEventListener('DOMContentLoaded', function() {
                 fieldContainer.appendChild(infoDiv);
                 fieldContainer.appendChild(controlDiv);
             } else if (field.type === 'switch') {
-                const onSwitchChange = (checked) => {
-                    if (field.userPref) {
-                        saveUserPreference(prefKey, checked);
-                    } else {
-                        handleSettingChange(field.key, checked);
+                const onSwitchChange = async (checked) => {
+                    if (field.key === 'appearance.side_navigation') {
+                        window.cinemaNavigation.enabled = checked;
+                        return true;
                     }
+                    if (field.userPref) return saveUserPreference(prefKey, checked);
+                    if (!await handleSettingChange(field.key, checked)) return false;
                     if (isServiceToggle) {
                         const sectionEl = fieldContainer.closest('.settings-section');
                         const badge = sectionEl && sectionEl.querySelector('.section-status-badge');
@@ -1077,7 +1207,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     field.placeholder
                 );
                 input.setAttribute('data-field-key', field.key);
-                if (isHeroUI && HEROUI_FIELD_ICONS[field.key]) {
+                if (HEROUI_FIELD_ICONS[field.key]) {
                     const wrapper = document.createElement('div');
                     wrapper.className = 'field-input-wrapper';
                     const prefixIcon = document.createElement('i');
@@ -1099,91 +1229,96 @@ document.addEventListener('DOMContentLoaded', function() {
             fieldsParent.appendChild(fieldContainer);
     	});
 
-    	return section;
+        // Link both standard and custom controls to their visible labels.
+        for (const [index, control] of section.querySelectorAll('input, select, [role="switch"]').entries()) {
+            const field = control.closest('.setting-field');
+            if (!field || control.labels?.length || control.hasAttribute('aria-label')) continue;
+            const label = control.previousElementSibling?.matches('label')
+                ? control.previousElementSibling : field.querySelector('label');
+            if (!label || label.htmlFor) continue;
+            if (!control.id) control.id = `setting-${field.dataset.setting}-${index}`;
+            label.htmlFor = control.id;
+            const description = field.querySelector('.setting-description');
+            if (description) {
+                description.id = `${control.id}-help`;
+                control.setAttribute('aria-describedby', description.id);
+            }
+        }
+        return section;
     }
 
     const container = document.createElement('div');
     container.className = 'settings-container';
 
-    const header = document.createElement('div');
+    const header = document.createElement('header');
     header.className = 'settings-header';
     header.innerHTML = `
-    	<h1>Settings</h1>
-    	<div class="header-controls">
+        <h1>Settings</h1>
+        <div class="header-controls">
+            <button type="button" id="findSetting" aria-label="Find a setting" aria-haspopup="dialog"
+                    aria-controls="settingsSearch" aria-keyshortcuts="/">
+                <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+                <span>Find a setting</span><kbd aria-hidden="true">/</kbd>
+            </button>
             <div class="dropdown">
-	        <a class="donate-button">Sponsor<i class="fa-solid fa-chevron-down"></i></a>
-                <div class="dropdown-content">
-                    <a href="https://github.com/sponsors/sahara101"
-                       target="_blank"
-                       rel="noopener noreferrer">
-                        <i class="fa-brands fa-github"></i>
-                        GitHub
+                <button type="button" class="donate-button" aria-expanded="false" aria-controls="sponsorLinks">
+                    <i class="fa-solid fa-heart" aria-hidden="true"></i> Sponsor
+                </button>
+                <div class="dropdown-content" id="sponsorLinks">
+                    <a href="https://github.com/sponsors/sahara101" target="_blank" rel="noopener noreferrer">
+                        <i class="fa-brands fa-github" aria-hidden="true"></i> GitHub
                     </a>
-                    <a href="https://ko-fi.com/sahara101/donate"
-                       target="_blank"
-                       rel="noopener noreferrer">
-                        <i class="fa-solid fa-mug-hot"></i>
-                        Ko-fi
+                    <a href="https://ko-fi.com/sahara101/donate" target="_blank" rel="noopener noreferrer">
+                        <i class="fa-solid fa-mug-hot" aria-hidden="true"></i> Ko-fi
                     </a>
                 </div>
             </div>
-             <a href="/" class="back-button">
-                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none"
-                    stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <line x1="19" y1="12" x2="5" y2="12"></line>
-                    <polyline points="12 19 5 12 12 5"></polyline>
-                </svg>
-                Back to Movies
+            <a href="/" class="back-button" aria-label="Back to Movies">
+                <i class="fa-solid fa-arrow-left" aria-hidden="true"></i> <span>Movies</span>
             </a>
         </div>
     `;
-    container.appendChild(header);
-
-    const tabs = document.createElement('div');
+    const tabs = document.createElement('nav');
     tabs.className = 'settings-tabs';
-
-    if (isHeroUI) {
-        const TAB_DEFS = [
-            { tab: 'media',        icon: 'fa-server',        label: 'Media Servers' },
-            { tab: 'clients',      icon: 'fa-display',       label: 'Clients' },
-            { tab: 'features',     icon: 'fa-sliders',       label: 'Features' },
-            { tab: 'integrations', icon: 'fa-puzzle-piece',  label: 'Integrations' },
-            { tab: 'auth',         icon: 'fa-shield-halved', label: 'Authentication' },
-            { tab: 'cache',        icon: 'fa-database',      label: 'Cache' },
-        ];
-        TAB_DEFS.forEach(({ tab, icon, label }) => {
-            const btn = document.createElement('button');
-            btn.className = 'tab';
-            btn.dataset.tab = tab;
-            btn.innerHTML = `<i class="fas ${icon}"></i><span>${label}</span>`;
-            tabs.appendChild(btn);
-        });
-    } else {
-        tabs.innerHTML = `
-            <button class="tab" data-tab="media">Media Servers</button>
-            <button class="tab" data-tab="clients">Clients</button>
-            <button class="tab" data-tab="features">Features</button>
-            <button class="tab" data-tab="integrations">Integrations</button>
-            <button class="tab" data-tab="auth">Authentication</button>
-            <button class="tab" data-tab="cache">Cache</button>
-        `;
-    }
-    tabs.style.visibility = 'hidden';
-    container.appendChild(tabs);
+    tabs.setAttribute('aria-label', 'Settings');
+    const tabDefinitions = [
+        { tab: 'media',        icon: 'fa-server',        label: 'Media Servers',  adminOnly: true },
+        { tab: 'features',     icon: 'fa-sliders',       label: 'Features' },
+        { tab: 'tracking',     icon: 'fa-clock-rotate-left', label: 'Watch Tracking', hint: 'Trakt · SIMKL · Watchlo' },
+        { tab: 'requests',     icon: 'fa-ticket',        label: 'Requests', hint: 'Seerr · Ombi', adminOnly: true },
+        { tab: 'clients',      icon: 'fa-display',       label: 'Clients' },
+        { tab: 'integrations', icon: 'fa-puzzle-piece',  label: 'Integrations' },
+        { tab: 'auth',         icon: 'fa-shield-halved', label: 'Authentication', adminOnly: true },
+        { tab: 'cache',        icon: 'fa-database',      label: 'Cache', adminOnly: true },
+    ];
 
     const contentContainer = document.createElement('div');
     contentContainer.className = 'settings-content';
-    container.appendChild(contentContainer);
-
-    settingsRoot.appendChild(container);
+    contentContainer.id = 'settingsContent';
+    // Narrow covers cannot fit a row of eight category names. Keep the
+    // native picker and the full navigation on the same permission list.
+    const category = document.createElement('select');
+    if (isCinema) {
+        const picker = document.createElement('label');
+        picker.className = 'settings-category';
+        category.id = 'settingsCategory';
+        category.setAttribute('aria-label', 'Settings category');
+        category.setAttribute('aria-controls', contentContainer.id);
+        category.addEventListener('change', () => { location.hash = category.value; });
+        picker.innerHTML = '<i aria-hidden="true"></i><i class="fa-solid fa-chevron-down" aria-hidden="true"></i>';
+        picker.appendChild(category);
+        header.querySelector('.header-controls').before(picker);
+    }
+    container.append(header, tabs, contentContainer);
 
     async function checkVersion(manual = false) {
     	try {
             const response = await fetch(`/api/check_version${manual ? '?manual=true' : ''}`);
+            if (!response.ok) throw new Error('Unable to check for updates.');
             const data = await response.json();
 
             if (data.update_available && data.show_popup) {
-            	showUpdateDialog(data);
+            	await showUpdateDialog(data);
             } else if (manual) {
             	showSuccess('You are running the latest version!');
             }
@@ -1195,55 +1330,8 @@ document.addEventListener('DOMContentLoaded', function() {
     	}
     }
 
-    function renderMarkdown(text) {
-        const escaped = text
-            .replace(/&/g, '&amp;')
-            .replace(/</g, '&lt;')
-            .replace(/>/g, '&gt;');
-
-        function inline(s) {
-            return s
-                .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
-                .replace(/\*(.+?)\*/g, '<em>$1</em>')
-                .replace(/\[(.+?)\]\((.+?)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
-                .replace(/(?<!href=")https?:\/\/[^\s<>"]+/g, '<a href="$&" target="_blank" rel="noopener noreferrer">$&</a>');
-        }
-
-        const lines = escaped.split('\n');
-        let html = '';
-        let inList = false;
-
-        for (const line of lines) {
-            const trimmed = line.trim();
-            if (!trimmed) {
-                if (inList) { html += '</ul>'; inList = false; }
-                continue;
-            }
-            const h1 = trimmed.match(/^# (.+)/);
-            const h2 = trimmed.match(/^## (.+)/);
-            const h3 = trimmed.match(/^### (.+)/);
-            if (h1) {
-                if (inList) { html += '</ul>'; inList = false; }
-                html += `<h1>${inline(h1[1])}</h1>`;
-            } else if (h2) {
-                if (inList) { html += '</ul>'; inList = false; }
-                html += `<h2>${inline(h2[1])}</h2>`;
-            } else if (h3) {
-                if (inList) { html += '</ul>'; inList = false; }
-                html += `<h3>${inline(h3[1])}</h3>`;
-            } else if (/^[-*] /.test(trimmed)) {
-                if (!inList) { html += '<ul>'; inList = true; }
-                html += `<li>${inline(trimmed.slice(2))}</li>`;
-            } else {
-                if (inList) { html += '</ul>'; inList = false; }
-                html += `<p>${inline(trimmed)}</p>`;
-            }
-        }
-        if (inList) html += '</ul>';
-        return html;
-    }
-
-    function showUpdateDialog(updateInfo) {
+    async function showUpdateDialog(updateInfo) {
+    	const { releaseNotes } = await import('/static/js/cinema/notes.js');
     	const dialog = document.createElement('div');
     	dialog.className = 'trakt-confirm-dialog';
     	dialog.innerHTML = `
@@ -1252,7 +1340,7 @@ document.addEventListener('DOMContentLoaded', function() {
             	<p class="version-info">Version ${updateInfo.latest_version} is now available (you have ${updateInfo.current_version})</p>
             	<div class="changelog">
                     <h4>Changelog:</h4>
-                    <div class="changelog-content">${renderMarkdown(updateInfo.changelog)}</div>
+                    <div class="changelog-content"></div>
             	</div>
             	<div class="dialog-buttons">
                     <button class="cancel-button">Dismiss</button>
@@ -1264,11 +1352,16 @@ document.addEventListener('DOMContentLoaded', function() {
             </div>
     	`;
 
+    	dialog.querySelector('.changelog-content').append(releaseNotes(updateInfo.changelog));
     	document.body.appendChild(dialog);
 
     	const closeDialog = () => {
             dialog.remove();
-            fetch(`/api/dismiss_update?version=${encodeURIComponent(updateInfo.latest_version)}`).catch(console.error);
+            fetch('/api/dismiss_update', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
+                body: JSON.stringify({ version: updateInfo.latest_version }),
+            }).catch(console.error);
     	};
 
     	dialog.querySelector('.cancel-button').addEventListener('click', closeDialog);
@@ -1318,7 +1411,7 @@ document.addEventListener('DOMContentLoaded', function() {
                         { key: 'plex.url', label: 'Plex URL', type: 'text', placeholder: 'http://localhost:32400' },
 			{
             		    key: 'plex.token_config',
-            		    label: 'Plex Token',
+                        label: 'Plex Token', keywords: 'sign in authentication connect',
             		    type: 'custom',
             		    render: renderPlexTokenConfig
         		},
@@ -1362,16 +1455,16 @@ document.addEventListener('DOMContentLoaded', function() {
         clients: {
             title: 'Client Devices',
             fields: [
-                { key: 'clients.apple_tv.enabled', label: 'Enable Apple TV', type: 'switch' },
+                { key: 'clients.apple_tv.enabled', label: 'Enable Apple TV', type: 'switch', adminOnly: true },
                 {
-                    key: 'clients.apple_tv.configuration',
+                    key: 'clients.apple_tv.configuration', adminOnly: true, keywords: '4K pairing PIN IP address',
                     label: 'Apple TV Configuration',
                     type: 'custom',
                     render: renderAppleTVConfig
                 },
 		{
             	    key: 'clients.tvs.configuration',
-            	    label: 'Smart TVs',
+                    label: 'Smart TVs', keywords: 'devices blacklist Samsung LG Android',
             	    type: 'custom',
             	    render: renderSmartTVSection
         	}
@@ -1385,13 +1478,29 @@ document.addEventListener('DOMContentLoaded', function() {
                     fields: [
                         { key: 'features.use_links',        label: 'Enable Links',        type: 'switch', group: 'Interface', adminOnly: true, description: "Show external links (e.g., IMDb, TMDB) buttons." },
                         { key: 'features.use_filter',       label: 'Enable Filters',      type: 'switch', group: 'Interface', adminOnly: true, description: "Show filter button." },
-                        { key: 'features.use_grid_view',    label: 'Enable Grid View',    type: 'switch', group: 'Interface', adminOnly: true, description: "Show grid view button for filtered movie browsing." },
+                        { key: 'features.use_grid_view',    label: 'Enable Grid View',    type: 'switch', group: 'Interface', adminOnly: true, description: "Show Random grid in Cinema and Grid View in Modern. Shuffle a screen of posters by genre, year or rating." },
                         { key: 'features.use_watch_button', label: 'Enable Watch Button', type: 'switch', group: 'Interface', adminOnly: true, description: "Display a 'Watch Now' button to directly play movies (if supported by the client)." },
                         { key: 'features.use_next_button',  label: 'Enable Next Button',  type: 'switch', group: 'Interface', adminOnly: true, description: "Show a 'Next Movie' button to quickly get another random movie." },
-                        { key: 'features.heroui_theme',           label: 'Modern Theme',                type: 'switch', group: 'Display', adminOnly: true, description: 'Enable the modern visual theme with aurora background, frosted glass panels, and smooth animations.' },
-                        { key: 'features.show_now_watching_card', label: 'Now Watching Card', type: 'switch', group: 'Display', userPref: true, description: 'Show a live card on the main page displaying what is currently playing on your media server.' },
-                        { key: 'features.mobile_truncation',    label: 'Mobile Description Truncation', type: 'switch', group: 'Display', adminOnly: true, description: "Shorten long movie descriptions on mobile devices for better readability." },
-                        { key: 'features.enable_movie_logos',   label: 'Movie Title Logos',             type: 'switch', group: 'Display', adminOnly: true, description: "Display movie title logos." },
+                        { key: 'appearance.theme', label: 'Theme', type: 'custom', group: 'Display', render: renderThemeOptions,
+                            keywords: 'cinema modern heroui hero ui original glass aurora appearance view',
+                            description: 'Choose Cinema or Modern (HeroUI). Switching reloads the page.' },
+                        ...(isCinema && window.cinemaNavigation && document.documentElement.hasAttribute('data-standalone') ? [{
+                            key: 'appearance.side_navigation', label: 'Side navigation', type: 'switch', group: 'Display',
+                            keywords: 'iPhone Duo rail tabs toolbar horizontal vertical fold',
+                            description: 'Move the tabs to the side in folded portrait and unfolded landscape. Turn off to keep horizontal bars on this device.',
+                        }] : []),
+                        ...(isCinema ? [{ key: 'features.movie_backdrop', label: 'Movie backdrop', type: 'custom', group: 'Display',
+                            render: renderBackdropOptions, keywords: 'cinema background original soft glow faded washed out blur',
+                            description: 'Choose how artwork looks on Discover.' },
+                        { key: 'features.show_pick_wheel', label: 'Poster Wheel', type: 'switch', group: 'Display', userPref: true,
+                            keywords: 'spin roulette animation shuffle pick motion',
+                            description: 'Spin a wheel of posters before each pick. Click it or press a key to skip. It stays off on devices set to reduce motion.' },
+                        { key: 'features.pick_wheel_sound', label: 'Wheel Sound', type: 'switch', group: 'Display', userPref: true,
+                            keywords: 'poster roulette click tick audio noise mute',
+                            description: 'Hear a tick as each poster passes the pointer.' }] : []),
+                        { key: 'features.show_now_watching_card', label: 'Now Watching Card', type: 'switch', group: 'Display', userPref: true, keywords: 'now playing progress', description: 'Show your movie while it plays or is paused. Poster users are set separately.' },
+                        { key: 'features.mobile_truncation',    label: 'Mobile Description Truncation', type: 'switch', group: 'Display', userPref: true, description: "Shorten long movie descriptions on mobile devices for better readability." },
+                        { key: 'features.enable_movie_logos',   label: 'Movie Title Logos',             type: 'switch', group: 'Display', userPref: true, description: "Display movie title logos." },
                         { key: 'features.login_backdrop.enabled', label: 'Login Page Backdrops',        type: 'switch', group: 'Display', adminOnly: true, description: 'Display fullscreen random movie backdrops on the login page.' },
                         {
                             key: 'features.homepage_mode',
@@ -1399,20 +1508,21 @@ document.addEventListener('DOMContentLoaded', function() {
                             type: 'switch',
                             group: 'Display',
                             adminOnly: true,
-                            description: 'Provides a simplified, non-interactive display format ideal for <a href="https://gethomepage.dev" target="_blank" rel="noopener noreferrer">Homepage</a> iframe integration. Removes buttons, links, and keeps movie descriptions fully expanded.'
+                            description: 'Show a random movie and its full description on the home page for everyone. The read-only <a href="https://gethomepage.dev" target="_blank" rel="noopener noreferrer">Homepage</a> widget always uses Modern (HeroUI). <a href="/?preview=homepage" target="_blank" rel="noopener">Preview widget <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i></a>'
                         },
                         {
                             key: 'features.load_movie_on_start',
                             label: 'Load Movie on Page Start',
                             type: 'switch',
                             group: 'Startup',
-                            adminOnly: true,
-                            description: 'If enabled, a random movie is loaded automatically when the page opens. If disabled, you need to click the "Get Random Movie" button first.'
+                            userPref: true,
+                            description: 'Automatically pick a movie when you open the app. ' +
+                                (isCinema ? '' : 'On phones, Modern always does. ') + 'Homepage Mode always loads one.'
                         }
                     ]
                 },
                 {
-                    title: 'Poster Settings',
+                    title: 'Poster Settings', adminOnly: true,
                     fields: [
 			{
             		    key: 'features.poster_mode',
@@ -1498,7 +1608,7 @@ document.addEventListener('DOMContentLoaded', function() {
             title: 'Integrations',
             sections: [
                 {
-                    title: 'System',
+                    title: 'System', adminOnly: true,
                     fields: [
                         {
                             key: 'version_check',
@@ -1509,11 +1619,12 @@ document.addEventListener('DOMContentLoaded', function() {
                     ]
                 },
                 {
-                    title: 'Watch Tracking',
+                    title: 'Watch Tracking', view: 'tracking',
                     fields: [
                         {
                             key: 'tracking.provider',
-                            label: 'Tracking Provider',
+                            label: 'Tracking Provider', keywords: 'Trakt SIMKL Watchlo PIN device code API token watched history',
+                            description: 'Choose Trakt, SIMKL or Watchlo to sync your watch history. Only one provider is active at a time.',
                             type: 'custom',
                             render: renderTrackingProvider
                         },
@@ -1526,22 +1637,22 @@ document.addEventListener('DOMContentLoaded', function() {
                     ]
                 },
                 {
-                    title: 'TMDB',
+                    title: 'TMDB', adminOnly: true,
                     fields: [
                         { key: 'tmdb.enabled', label: 'Use Custom TMDB API Key', type: 'switch', description: 'Override the built-in TMDB API key with your own.' },
                         { key: 'tmdb.api_key', label: 'TMDB API Key (Optional)', type: 'dynamic', placeholder: 'Using built-in API key' }
                     ]
                 },
                 {
-                    title: 'Seerr',
+                    title: 'Seerr', view: 'requests', adminOnly: true,
                     fields: [
-                        { key: 'seerr.enabled', label: 'Enable Seerr', type: 'switch', description: 'Connect to Jellyseerr or Overseerr to allow movie requests.' },
+                        { key: 'seerr.enabled', label: 'Enable Seerr', keywords: 'Jellyseerr Overseerr', type: 'switch', description: 'Connect to Jellyseerr or Overseerr to allow movie requests.' },
                         { key: 'seerr.url', label: 'Seerr URL', type: 'text', placeholder: 'http://localhost:5055' },
                         { key: 'seerr.api_key', label: 'API Key', type: 'password' }
                     ]
                 },
                 {
-                    title: 'Ombi',
+                    title: 'Ombi', view: 'requests', adminOnly: true,
                     fields: [
                         { key: 'ombi.enabled', label: 'Enable Ombi', type: 'switch', description: 'Connect to Ombi to allow movie requests.' },
                         { key: 'ombi.url', label: 'Ombi URL', type: 'text', placeholder: 'http://localhost:5000' },
@@ -1549,11 +1660,11 @@ document.addEventListener('DOMContentLoaded', function() {
                     ]
                 },
                 {
-                    title: 'Request Services',
+                    title: 'Request Services', view: 'requests', adminOnly: true,
                     fields: [
                         {
                             key: 'request_services.default',
-                            label: 'Global Default Service',
+                            label: 'Global Default Service', keywords: 'request routing',
                             type: 'select',
                             options: [
                                 { value: 'auto', label: 'Automatic' },
@@ -1619,7 +1730,7 @@ document.addEventListener('DOMContentLoaded', function() {
                         },
                     	{
                     	       key: 'user_management',
-                    	       label: 'User Management',
+                               label: 'User Management', keywords: 'managed users password reset',
                     	       type: 'custom',
                     	       render: renderUserManagement
                     	},
@@ -1674,288 +1785,403 @@ document.addEventListener('DOMContentLoaded', function() {
     };
 
     function renderAppleTVConfig(container) {
+        const configured = getNestedValue(currentSettings, 'clients.apple_tv') || {};
+        const controlled = !!getNestedValue(currentOverrides, 'clients.apple_tv.id');
         const wrapper = document.createElement('div');
         wrapper.className = 'appletv-setup-wrapper';
-
-        const isEnvControlled = Boolean(
-            getNestedValue(currentOverrides, 'clients.apple_tv.id')
-        );
-
-        if (isEnvControlled) {
-            const overrideIndicator = document.createElement('div');
-            overrideIndicator.className = 'env-override';
-            overrideIndicator.textContent = 'Set by environment variable';
-            wrapper.appendChild(overrideIndicator);
-        } else {
-            const scanButton = document.createElement('button');
-            scanButton.className = 'discover-button';
-            scanButton.innerHTML = '<i class="fa-solid fa-magnifying-glass"></i> Configure Apple TV';
-
-            scanButton.addEventListener('click', async () => {
-                try {
-                    scanButton.disabled = true;
-                    scanButton.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Scanning...';
-
-                    const response = await fetch('/api/appletv/scan');
-                    const data = await response.json();
-
-                    showConfigDialog(data.devices || []);
-                } catch (error) {
-                    console.error('Scan error:', error);
-                    showError(error.message || 'Failed to scan for Apple TVs');
-                    showConfigDialog([]);
-                } finally {
-                    scanButton.disabled = false;
-                    scanButton.innerHTML = '<i class="fa-solid fa-magnifying-glass"></i> Configure Apple TV';
-                }
-            });
-
-            wrapper.appendChild(scanButton);
-        }
-
-        checkCurrentConfig().then(configDisplay => {
-            if (configDisplay) {
-                wrapper.appendChild(configDisplay);
-            }
-        });
-
         container.appendChild(wrapper);
 
-        async function checkCurrentConfig() {
-            const currentId = getNestedValue(currentSettings, 'clients.apple_tv.id');
-            if (currentId) {
-                try {
-                    const response = await fetch('/api/appletv/check_credentials', {
-                        method: 'POST',
-                        headers: {
-                            'Content-Type': 'application/json',
-                            'X-CSRFToken': getCsrfToken() 
-                        },
-                        body: JSON.stringify({ device_id: currentId })
-                    });
-                    const data = await response.json();
+        async function apple(path, body, signal) {
+            const options = {signal, headers: {Accept: 'application/json'}};
+            if (body !== undefined) {
+                options.method = 'POST';
+                options.headers['Content-Type'] = 'application/json';
+                options.headers['X-CSRFToken'] = getCsrfToken();
+                options.body = JSON.stringify(body);
+            }
+            const response = await fetch('/api/appletv/' + path, options);
+            const data = await response.json().catch(() => null);
+            if (!response.ok || !data || data.status === 'error') {
+                throw new Error(data?.message || data?.error || 'Could not reach Apple TV settings. Try again.');
+            }
+            return data;
+        }
 
-                    if (data.has_credentials) {
-                        const currentName = getNestedValue(currentSettings, 'clients.apple_tv.name') || 'Apple TV';
-                        const currentModel = getNestedValue(currentSettings, 'clients.apple_tv.model');
-                        const configDisplay = document.createElement('div');
-                        configDisplay.className = 'current-config';
-                        configDisplay.innerHTML = `
-                            <div class="config-item"><i class="fa-brands fa-apple"></i> ${currentName}${currentModel ? ` <span style="opacity:0.6">(${currentModel})</span>` : ''}</div>
-                        `;
-                        return configDisplay;
+        if (controlled) {
+            const notice = document.createElement('div');
+            notice.className = 'env-override';
+            notice.textContent = 'Set by environment variable';
+            wrapper.appendChild(notice);
+        } else {
+            const button = document.createElement('button');
+            button.className = 'discover-button';
+            button.innerHTML = '<i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i> Configure Apple TV';
+            button.addEventListener('click', openDialog);
+            wrapper.appendChild(button);
+        }
+
+        if (configured.id) {
+            const entry = document.createElement('div');
+            entry.className = 'tv-entry apple-tv-entry';
+            entry.innerHTML = '<div class="apple-tv-current"><div class="tv-name"></div><div class="setting-description"></div></div>';
+            entry.querySelector('.tv-name').textContent = configured.name || 'Apple TV';
+            wrapper.appendChild(entry);
+            const status = entry.querySelector('.setting-description');
+            const details = [configured.model, configured.address].filter(Boolean);
+            status.textContent = details.join(' · ');
+            apple('check_credentials', {device_id: configured.id}).then(result => {
+                status.textContent = [...details, result.has_credentials ? 'Paired' : 'Pairing needed'].join(' · ');
+            }).catch(() => { status.textContent = 'Could not verify the current pairing.'; });
+
+            const actions = document.createElement('div');
+            actions.className = 'tv-actions';
+            const addAction = (label, icon, kind, open) => {
+                const action = document.createElement('button');
+                action.type = 'button';
+                action.className = 'tv-action ' + kind;
+                action.innerHTML = `<i class="fa-solid ${icon}" aria-hidden="true"></i> ${label}`;
+                action.addEventListener('click', open);
+                actions.appendChild(action);
+            };
+            addAction('Rename', 'fa-edit', 'edit', openRename);
+            if (!controlled) addAction('Delete', 'fa-trash', 'delete', openDelete);
+            entry.appendChild(actions);
+        }
+
+        function openChange(heading, body, label, done, action) {
+            const dialog = document.createElement('dialog');
+            dialog.className = 'apple-tv-panel';
+            dialog.setAttribute('aria-labelledby', 'appleTVTitle');
+            dialog.innerHTML = `
+                <form>
+                    <h2 id="appleTVTitle">${heading}</h2>
+                    ${body}
+                    <p role="alert"></p>
+                    <div class="apple-tv-actions">
+                        <button type="button" class="apple-tv-cancel">Cancel</button>
+                        <button type="submit" class="apple-tv-primary">${label}</button>
+                    </div>
+                </form>`;
+            const submit = dialog.querySelector('[type=submit]');
+            const error = dialog.querySelector('[role=alert]');
+            dialog.querySelector('.apple-tv-cancel').addEventListener('click', () => dialog.close());
+            dialog.addEventListener('close', () => dialog.remove());
+            dialog.querySelector('form').addEventListener('submit', async event => {
+                event.preventDefault();
+                submit.disabled = true;
+                error.textContent = '';
+                try {
+                    await action();
+                    dialog.close();
+                    loadTabContent('clients');
+                    showSuccess(done);
+                } catch (issue) {
+                    error.textContent = issue.message;
+                    submit.disabled = false;
+                }
+            });
+            document.body.appendChild(dialog);
+            dialog.showModal();
+            return dialog;
+        }
+
+        function openRename() {
+            const dialog = openChange('Rename Apple TV', `
+                <label for="appleTVName">Name</label>
+                <input type="text" class="setting-input" id="appleTVName" maxlength="64" autocomplete="off" required>
+                <p>Shown when you choose where to play a movie. The name on the TV itself stays the same.</p>`,
+            'Save', 'Apple TV renamed', async () => {
+                const name = input.value.trim();
+                if (!name) throw new Error('Enter a name.');
+                if (!await handleSettingChange('clients.apple_tv.name', name, true)) {
+                    throw new Error('The name could not be saved. Try again.');
+                }
+            });
+            const input = dialog.querySelector('#appleTVName');
+            input.value = configured.name || 'Apple TV';
+            input.select();
+        }
+
+        function openDelete() {
+            const dialog = openChange('Delete Apple TV', '<p></p>', 'Delete', 'Apple TV deleted', async () => {
+                await apple('forget/' + encodeURIComponent(configured.id), {});
+                const removed = {id: '', name: '', address: '', model: '', enabled: false};
+                if (!await handleSettingChange('clients.apple_tv', removed, true)) {
+                    throw new Error('The pairing was removed, but the settings could not be saved. Try again.');
+                }
+            });
+            dialog.querySelector('p').textContent = `Delete ${configured.name || 'this Apple TV'} and its pairing? ` +
+                'You need a new PIN to add it again.';
+        }
+
+        function openDialog() {
+            const dialog = document.createElement('dialog');
+            dialog.className = 'apple-tv-panel';
+            dialog.setAttribute('aria-labelledby', 'appleTVTitle');
+            dialog.innerHTML = `
+                <form>
+                    <h2 id="appleTVTitle"><i class="fa-brands fa-apple" aria-hidden="true"></i> Configure Apple TV</h2>
+                    <section class="apple-tv-discovery">
+                        <div class="apple-tv-heading">
+                            <h3>Nearby Apple TVs</h3>
+                            <button type="button" class="apple-tv-rescan">Scan again</button>
+                        </div>
+                        <p role="status"></p>
+                        <div class="apple-tv-devices"></div>
+                        <label for="manual-address">Apple TV IP address</label>
+                        <input type="text" class="setting-input" id="manual-address" autocomplete="off" inputmode="decimal"
+                               placeholder="192.168.1.25" aria-describedby="appleTVHelp">
+                        <p id="appleTVHelp">Find it on your Apple TV under Settings → Network. You can pair by IP alone if automatic discovery is blocked.</p>
+                        <label for="manual-id">Device ID <span>(optional)</span></label>
+                        <input type="text" class="setting-input" id="manual-id" maxlength="128" autocomplete="off"
+                               placeholder="Or enter a known device ID">
+                    </section>
+                    <section class="apple-tv-pin" hidden>
+                        <label for="appleTVPin">Enter the PIN on your Apple TV</label>
+                        <input type="text" id="appleTVPin" class="setting-input pin-code" inputmode="numeric"
+                               autocomplete="one-time-code" maxlength="4" placeholder="0000">
+                    </section>
+                    <p role="alert"></p>
+                    <div class="apple-tv-actions">
+                        <button type="button" class="apple-tv-cancel">Cancel</button>
+                        <button type="submit" class="apple-tv-primary" disabled>Start pairing</button>
+                    </div>
+                </form>`;
+            document.body.appendChild(dialog);
+            const find = selector => dialog.querySelector(selector);
+            const form = find('form');
+            const title = find('#appleTVTitle');
+            const discover = find('.apple-tv-discovery');
+            const pinSection = find('.apple-tv-pin');
+            const pin = find('#appleTVPin');
+            const address = find('#manual-address');
+            const id = find('#manual-id');
+            const results = find('.apple-tv-devices');
+            const status = find('[role=status]');
+            const error = find('[role=alert]');
+            const cancel = find('.apple-tv-cancel');
+            const submit = find('[type=submit]');
+            const retry = find('.apple-tv-rescan');
+            let selected;
+            let scan;
+            let step = 'discover';
+            let busy = false;
+
+            function update() {
+                const ready = step === 'discover' ? !!(id.value.trim() || address.value.trim())
+                    : step === 'pin' ? pin.value.length === 4 : true;
+                submit.disabled = busy || !ready;
+                submit.textContent = step === 'discover' ? (busy ? 'Connecting…' : 'Start pairing')
+                    : step === 'pin' ? (busy ? 'Pairing…' : 'Submit PIN') : (busy ? 'Saving…' : 'Save settings');
+                cancel.disabled = busy && step !== 'discover';
+                id.disabled = address.disabled = pin.disabled = busy;
+                retry.disabled = busy || !!scan;
+                results.querySelectorAll('button').forEach(button => { button.disabled = busy; });
+            }
+
+            function choose(device) {
+                selected = device;
+                id.value = device.identifier;
+                address.value = device.address || '';
+                for (const button of results.children) {
+                    button.setAttribute('aria-pressed', String(button.dataset.id === device.identifier));
+                }
+                error.textContent = '';
+                update();
+            }
+
+            async function scanNearby() {
+                const task = new AbortController();
+                scan = task;
+                status.textContent = 'Looking for Apple TVs…';
+                error.textContent = '';
+                results.replaceChildren();
+                update();
+                try {
+                    const {devices} = await apple('scan', undefined, task.signal);
+                    if (task.signal.aborted) return;
+                    status.textContent = devices.length ? 'Select a device below or enter its address.' :
+                        'No Apple TVs found. Wake your Apple TV and scan again, or pair by IP.';
+                    for (const device of devices) {
+                        const row = document.createElement('button');
+                        row.type = 'button';
+                        row.dataset.id = device.identifier;
+                        row.setAttribute('aria-pressed', String(selected?.identifier === device.identifier));
+                        const name = document.createElement('strong');
+                        name.textContent = device.name;
+                        const info = document.createElement('span');
+                        info.textContent = [device.model, device.address].filter(Boolean).join(' · ');
+                        row.append(name, info);
+                        row.addEventListener('click', () => choose(device));
+                        results.appendChild(row);
                     }
-                } catch (error) {
-                    console.error('Error checking device credentials:', error);
+                } catch (issue) {
+                    if (!task.signal.aborted) status.textContent = issue.message;
+                } finally {
+                    if (scan === task) scan = null;
+                    update();
                 }
             }
-            return null;
-        }
 
-	function showConfigDialog(devices) {
-   	    const dialog = document.createElement('div');
-   	    dialog.className = 'trakt-confirm-dialog';
+            function cancelPairing(deviceId) {
+                apple('cancel/' + encodeURIComponent(deviceId), {}).catch(() => {
+                    showError('Pairing will expire automatically in two minutes.');
+                });
+            }
 
-   	    let dialogContent = `
-       	    	<div class="dialog-content">
-           	    <h3><i class="fa-brands fa-apple"></i> Apple TV Configuration</h3>`;
-
-   	    if (devices.length > 0) {
-       	    	dialogContent += `
-           	    <div class="dialog-section">
-               	    	<h4>Found Devices</h4>
-               	    	<div class="device-list">
-                   	    ${devices.map((device, index) => `
-                       	    	<button class="device-option" data-id="${device.identifier}" data-name="${device.name || `Apple TV ${index + 1}`}" data-model="${device.model || ''}">
-                           	    <i class="fa-brands fa-apple"></i>
-                           	    <div class="device-details">
-                               	    	<div class="device-name">${device.name || `Apple TV ${index + 1}`}</div>
-                               	    	<div class="device-info">ID: ${device.identifier}</div>
-                               	    	${device.model ? `<div class="device-model">${device.model}</div>` : ''}
-                           	    </div>
-                       	    	</button>
-                   	    `).join('')}
-               	    	</div>
-               	    	<div class="dialog-separator">
-                   	    <span>or enter manually</span>
-               	    	</div>
-           	    </div>`;
-   	    } else {
-       	    	dialogContent += `
-           	    <div class="scan-notice">
-               	    	<i class="fa-solid fa-info-circle"></i>
-               	    	<p>No Apple TVs found automatically. This could be because:</p>
-               	    	<ul>
-                   	    <li>The Apple TV is not powered on</li>
-                   	    <li>The Apple TV is not connected to the network</li>
-                   	    <li>The Apple TV is on a different subnet</li>
-               	    	</ul>
-               	    	<p>You can enter the Device ID manually below:</p>
-           	    </div>`;
-   	    }
-
-   	    dialogContent += `
-       	    	<div class="manual-input-group">
-           	    <label>Device ID</label>
-           	    <input type="text" class="setting-input" id="manual-id"
-                      	   placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx">
-       	    	</div>
-       	    	<input type="hidden" id="manual-name" value="">
-       	    	<input type="hidden" id="manual-model" value="">
-       	    	<div class="manual-input-group">
-           	    <label>IP Address <span style="font-weight:400;opacity:0.6">(required on macOS Docker)</span></label>
-           	    <input type="text" class="setting-input" id="manual-address"
-                      	   placeholder="192.168.1.x">
-       	    	</div>
-       	    	<div class="dialog-buttons">
-           	    <button class="cancel-button">Cancel</button>
-           	    <button class="submit-button">Start Pairing</button>
-       	    	</div>
-   	    </div>`;
-
-   	    dialog.innerHTML = dialogContent;
-   	    document.body.appendChild(dialog);
-
-   	    dialog.querySelectorAll('.device-option').forEach(button => {
-       	    	button.addEventListener('click', () => {
-           	    dialog.querySelector('#manual-id').value = button.dataset.id;
-           	    dialog.querySelector('#manual-name').value = button.dataset.name || '';
-           	    dialog.querySelector('#manual-model').value = button.dataset.model || '';
-       	        });
-   	    });
-
-   	    dialog.querySelector('.submit-button').addEventListener('click', async () => {
-       	    	const id = dialog.querySelector('#manual-id').value.trim();
-       	    	const address = dialog.querySelector('#manual-address').value.trim();
-       	    	const name = dialog.querySelector('#manual-name').value.trim() || 'Apple TV';
-       	    	const model = dialog.querySelector('#manual-model').value.trim();
-       	    	if (!id) {
-           	    showError('Please enter a Device ID');
-           	    return;
-       	    	}
-
-       	    	try {
-           	    const submitButton = dialog.querySelector('.submit-button');
-           	    submitButton.disabled = true;
-           	    submitButton.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Starting pairing...';
-
-           	    const url = address ? `/api/appletv/pair/${id}?address=${encodeURIComponent(address)}` : `/api/appletv/pair/${id}`;
-           	    const pairResponse = await fetch(url);
-           	    const pairData = await pairResponse.json();
-
-           	    if (pairData.status === 'awaiting_pin') {
-               	    	submitButton.disabled = false;
-               	    	submitButton.innerHTML = 'Start Pairing';
-               	    	dialog.remove();
-               	    	setTimeout(() => showPinDialog(id, name, model), 100);
-           	    } else {
-               	    	throw new Error(pairData.message || 'Failed to start pairing');
-           	    }
-       	    	} catch (error) {
-           	    const submitButton = dialog.querySelector('.submit-button');
-           	    submitButton.disabled = false;
-           	    submitButton.innerHTML = 'Start Pairing';
-           	    showError(error.message);
-       	    	}
-   	    });
-
-   	    dialog.querySelector('.cancel-button').addEventListener('click', () => {
-       	    	dialog.remove();
-   	    });
-	}
-
-        function showPinDialog(deviceId, deviceName, deviceModel) {
-            const dialog = document.createElement('div');
-            dialog.className = 'trakt-confirm-dialog pin-input-dialog';
-            dialog.innerHTML = `
-                <div class="dialog-content">
-                    <h3><i class="fa-brands fa-apple"></i> Enter PIN</h3>
-                    <p>Enter the PIN shown on your Apple TV:</p>
-                    <div class="pin-input">
-                        <input type="text"
-                           class="setting-input pin-code"
-                           maxlength="4" placeholder="0000"
-                           pattern="[0-9]*"
-                           inputmode="numeric">
-                    </div>
-                    <div class="dialog-buttons">
-                        <button class="cancel-button">Cancel</button>
-                        <button class="submit-button" disabled>Submit PIN</button>
-                    </div>
-                </div>
-            `;
-
-            document.body.appendChild(dialog);
-
-            const pinInput = dialog.querySelector('.pin-code');
-            const submitButton = dialog.querySelector('.submit-button');
-
-            setTimeout(() => pinInput.focus(), 100);
-
-            pinInput.addEventListener('input', (e) => {
-                e.target.value = e.target.value.replace(/[^0-9]/g, '');
-                submitButton.disabled = e.target.value.length !== 4;
-            });
-
-            submitButton.addEventListener('click', async () => {
-                const pin = pinInput.value;
-                if (pin.length !== 4) {
-                    showError('Please enter a 4-digit PIN');
-                    return;
+            async function begin() {
+                scan?.abort();
+                let identifier = id.value.trim();
+                const host = address.value.trim();
+                if (!identifier) {
+                    status.textContent = 'Checking this address…';
+                    const {devices} = await apple('scan', {address: host});
+                    if (!dialog.open) return;
+                    if (devices.length !== 1) throw new Error('No Apple TV replied at that address. Check the IP and wake your Apple TV.');
+                    choose(devices[0]);
+                    identifier = selected.identifier;
                 }
+                selected = {identifier, address: host, name: selected?.name || 'Apple TV', model: selected?.model || ''};
+                status.textContent = 'Waiting for an Apple TV PIN…';
+                const answer = await apple('pair/' + encodeURIComponent(identifier), {address: host});
+                if (answer.status !== 'awaiting_pin') throw new Error('Could not start pairing. Please try again.');
+                if (!dialog.open) return cancelPairing(identifier);
+                step = 'pin';
+                title.textContent = selected.name;
+                discover.hidden = true;
+                pinSection.hidden = false;
+            }
 
-                submitButton.disabled = true;
-                submitButton.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Pairing...';
+            async function save() {
+                step = 'save';
+                pinSection.hidden = true;
+                update();
+                const saved = await handleSettingChange('clients.apple_tv', {
+                    id: selected.identifier, name: selected.name, address: selected.address,
+                    model: selected.model, enabled: true
+                }, true);
+                if (!saved) throw new Error('Paired, but the settings could not be saved. Try saving again.');
+                dialog.close();
+                loadTabContent('clients');
+                showSuccess('Apple TV paired');
+            }
 
+            form.addEventListener('submit', async event => {
+                event.preventDefault();
+                if (submit.disabled || busy) return;
+                busy = true;
+                error.textContent = '';
+                update();
                 try {
-                    const response = await fetch(`/api/appletv/pin/${deviceId}`, {
-                        method: 'POST',
-                        headers: {
-                            'Content-Type': 'application/json',
-                            'X-CSRFToken': getCsrfToken() 
-                        },
-                        body: JSON.stringify({ pin })
-                    });
-
-                    const data = await response.json();
-                    if (data.status === 'success') {
-                        await handleSettingChange('clients.apple_tv.id', deviceId, true);
-                        await handleSettingChange('clients.apple_tv.name', deviceName || 'Apple TV', true);
-                        await handleSettingChange('clients.apple_tv.model', deviceModel || '', true);
-                        await handleSettingChange('clients.apple_tv.enabled', true, true);
-                        showSuccess('Apple TV configured successfully');
-                        dialog.remove();
-                    } else if (data.status === 'awaiting_pin') {
-                        pinInput.value = '';
-                        pinInput.focus();
-                        submitButton.disabled = true;
-                        submitButton.innerHTML = 'Submit PIN';
-                        showMessage('Please enter the new PIN shown on your Apple TV');
-                    } else {
-                        throw new Error(data.message || 'Pairing failed');
+                    if (step === 'discover') return await begin();
+                    if (step === 'pin') {
+                        const answer = await apple('pin/' + encodeURIComponent(selected.identifier), {pin: pin.value});
+                        if (answer.status !== 'success') throw new Error('Pairing failed. Start again for a new PIN.');
                     }
-                } catch (error) {
-                    showError(error.message);
-                    submitButton.disabled = false;
-                    submitButton.innerHTML = 'Submit PIN';
-                    pinInput.value = '';
-                    pinInput.focus();
+                    await save();
+                } catch (issue) {
+                    if (step === 'pin') {
+                        step = 'discover';
+                        discover.hidden = false;
+                        pinSection.hidden = true;
+                        title.textContent = 'Configure Apple TV';
+                    }
+                    status.textContent = '';
+                    error.textContent = issue.message;
+                } finally {
+                    busy = false;
+                    pin.value = '';
+                    update();
+                    if (step === 'pin') pin.focus();
                 }
             });
 
-            dialog.querySelector('.cancel-button').addEventListener('click', async () => {
-                await fetch(`/api/appletv/cancel/${deviceId}`);
+            for (const field of [id, address]) {
+                field.addEventListener('input', () => {
+                    if (selected && field === address) id.value = '';
+                    selected = null;
+                    for (const button of results.children) button.setAttribute('aria-pressed', 'false');
+                    error.textContent = '';
+                    update();
+                });
+            }
+            pin.addEventListener('input', () => {
+                pin.value = pin.value.replace(/\D/g, '');
+                update();
+            });
+            retry.addEventListener('click', scanNearby);
+            cancel.addEventListener('click', () => dialog.close());
+            dialog.addEventListener('cancel', event => { if (cancel.disabled) event.preventDefault(); });
+            dialog.addEventListener('close', () => {
+                scan?.abort();
+                if (step === 'pin') cancelPairing(selected.identifier);
                 dialog.remove();
             });
-
-            pinInput.addEventListener('keypress', (e) => {
-                if (e.key === 'Enter' && !submitButton.disabled) {
-                    submitButton.click();
-                }
-            });
-
-            pinInput.focus();
+            scanNearby();
+            dialog.showModal();
+            address.focus({preventScroll: true});
         }
+    }
+
+    function renderThemeOptions(container) {
+        const group = document.createElement('div');
+        group.className = 'theme-options';
+        group.setAttribute('role', 'group');
+        group.setAttribute('aria-label', 'Theme');
+        const current = isCinema ? 'cinema' : 'modern';
+        for (const [value, name, icon] of [['cinema', 'Cinema', 'film'], ['modern', 'Modern', 'layer-group']]) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.dataset.changeView = value;
+            button.setAttribute('aria-pressed', String(current === value));
+            const glyph = document.createElement('i');
+            glyph.className = 'fa-solid fa-' + icon;
+            glyph.setAttribute('aria-hidden', 'true');
+            button.append(glyph, name);
+            group.appendChild(button);
+        }
+        const error = document.createElement('div');
+        error.id = 'themeError';
+        error.setAttribute('role', 'alert');
+        container.append(group, error);
+        try {
+            if (sessionStorage.getItem('focusMovieTheme') === current) {
+                sessionStorage.removeItem('focusMovieTheme');
+                requestAnimationFrame(() => group.querySelector('[aria-pressed="true"]').focus());
+            }
+        } catch {}
+    }
+
+    function renderBackdropOptions(container) {
+        const group = document.createElement('div');
+        group.className = 'backdrop-options';
+        group.setAttribute('role', 'radiogroup');
+        group.setAttribute('aria-label', 'Movie backdrop');
+        let stored = document.documentElement.dataset.movieBackdrop;
+        let saving = Promise.resolve();
+        for (const [value, name] of [['cinema', 'Cinema'], ['faded', 'Faded'], ['glow', 'Soft glow']]) {
+            const label = document.createElement('label');
+            label.className = 'backdrop-choice';
+            const radio = document.createElement('input');
+            radio.type = 'radio';
+            radio.name = 'movieBackdrop';
+            radio.value = value;
+            radio.checked = value === stored;
+            radio.addEventListener('change', () => {
+                applyMovieBackdrop(value);
+                saving = saving.then(async () => {
+                    if (!radio.checked) return;
+                    if (await saveUserPreference('movie_backdrop', value)) stored = value;
+                    else if (radio.checked) applyMovieBackdrop(stored);
+                });
+            });
+            const preview = document.createElement('span');
+            preview.className = 'backdrop-preview';
+            preview.setAttribute('aria-hidden', 'true');
+            label.append(radio, preview, name);
+            group.appendChild(label);
+        }
+        container.appendChild(group);
     }
 
     function renderSmartTVSection(container) {
@@ -2690,15 +2916,6 @@ document.addEventListener('DOMContentLoaded', function() {
     	});
     }
 
-    tabs.addEventListener('click', (e) => {
-        const tab = e.target.closest('.tab');
-        if (tab) {
-            document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
-            tab.classList.add('active');
-            loadTabContent(tab.dataset.tab);
-        }
-    });
-
     async function handleTraktToggleChange(newState) {
         console.log('Handling Trakt toggle change:', newState);
 
@@ -2759,6 +2976,7 @@ document.addEventListener('DOMContentLoaded', function() {
     async function initialize() {
     	try {
             const authResponse = await fetch('/api/auth/check');
+            if (!authResponse.ok) throw new Error('Failed to check authentication');
             const authData = await authResponse.json();
             const isAuthenticated = authData.authenticated;
             const isAdmin = isAuthenticated && authData.is_admin;
@@ -2791,126 +3009,13 @@ document.addEventListener('DOMContentLoaded', function() {
                 console.error('Error fetching tracking status:', statusError);
             }
 
-            const tabsContainer = document.querySelector('.settings-tabs');
-            if (isAdmin) {
-                const mediaTab = tabsContainer.querySelector('[data-tab="media"]');
-                if (mediaTab) mediaTab.click();
-                else {
-                    const firstTab = tabsContainer.querySelector('.tab');
-                    if (firstTab) firstTab.click();
-                }
-            } else if (isPlexManagedUser) {
-                tabsContainer.querySelectorAll('.tab').forEach(tab => {
-                    if (!['integrations', 'features'].includes(tab.dataset.tab)) {
-                        tab.style.display = 'none';
-                    }
-                });
-                const integrationsTab = tabsContainer.querySelector('[data-tab="integrations"]');
-                if (integrationsTab) integrationsTab.click();
-                else console.error("Integrations tab not found for plex_managed user");
-            } else if (isServiceUser) {
-                tabsContainer.querySelectorAll('.tab').forEach(tab => {
-                    if (!['integrations', 'features'].includes(tab.dataset.tab)) {
-                        tab.style.display = 'none';
-                    }
-                });
-                const integrationsTab = tabsContainer.querySelector('[data-tab="integrations"]');
-                if (integrationsTab) integrationsTab.click();
-                else console.error("Integrations tab not found for service user");
-            } else {
-                tabsContainer.querySelectorAll('.tab').forEach(tab => {
-                    if (!['features', 'clients', 'integrations'].includes(tab.dataset.tab)) {
-                        tab.style.display = 'none';
-                    }
-                });
-                const featuresTab = tabsContainer.querySelector('[data-tab="features"]');
-                 if (featuresTab) featuresTab.click();
-                 else console.error("Features tab not found for non-admin local user");
-            }
-            tabsContainer.style.visibility = 'visible';
+            renderNavigation();
+            settingsRoot.replaceChildren(container);
+            openCurrentTab();
+            window.addEventListener('hashchange', openCurrentTab);
+            initFinder();
 
-            const traktToggleElement = document.getElementById('trakt-enabled-toggle');
-            if (traktToggleElement) {
-                 console.log('Synchronizing Trakt toggle state after load. Current traktStatus:', traktStatus);
-                 if (traktStatus.enabled) {
-                     traktToggleElement.classList.add('active');
-                 } else {
-                     traktToggleElement.classList.remove('active');
-                 }
-                 traktToggleElement.classList.toggle('disabled', traktStatus.env_controlled);
-                 if (traktStatus.env_controlled) {
-                     traktToggleElement.style.pointerEvents = 'none';
-                     traktToggleElement.title = 'This setting is controlled by environment variables';
-                 } else {
-                     traktToggleElement.style.pointerEvents = '';
-                     traktToggleElement.removeAttribute('title');
-                 }
-            }
-
-
-            if (isAdmin) {
-            	const plexEnabled = currentSettings.plex?.enabled;
-            	const jellyfinEnabled = currentSettings.jellyfin?.enabled;
-            	const embyEnabled = currentSettings.emby?.enabled;
-
-            	if (!plexEnabled && !jellyfinEnabled && !embyEnabled) {
-                    const contentContainer = document.querySelector('.settings-content');
-                    if (contentContainer) {
-                    	const message = document.createElement('div');
-                    	message.className = 'setup-message';
-                    	message.innerHTML = `
-                            <div class="setup-welcome">
-                            	<h2>Welcome to Movie Roulette!</h2>
-                            	<p>To get started, you'll need to configure at least one media server.</p>
-                            	<p>Configure Plex, Jellyfin, Emby or any combination to start using Movie Roulette.</p>
-                            </div>
-                    	`;
-                    	contentContainer.insertBefore(message, contentContainer.firstChild);
-
-                        document.querySelector('[data-tab="media"]').click();
-                    }
-            	} else {
-                    const enabledButUnconfigured = [];
-
-                    if (currentSettings.plex?.enabled &&
-                    	(!currentSettings.plex?.url || !currentSettings.plex?.token || !currentSettings.plex?.movie_libraries)) {
-                    	enabledButUnconfigured.push('Plex');
-                    }
-
-                    if (currentSettings.jellyfin?.enabled &&
-                    	(!currentSettings.jellyfin?.url || !currentSettings.jellyfin?.api_key || !currentSettings.jellyfin?.user_id)) {
-                    	enabledButUnconfigured.push('Jellyfin');
-                    }
-
-                    if (currentSettings.emby?.enabled &&
-                    	(!currentSettings.emby?.url || !currentSettings.emby?.api_key || !currentSettings.emby?.user_id)) {
-                    	enabledButUnconfigured.push('Emby');
-                    }
-
-                    if (enabledButUnconfigured.length > 0) {
-                    	const contentContainer = document.querySelector('.settings-content');
-                    	if (contentContainer) {
-                            const message = document.createElement('div');
-                            message.className = 'setup-message warning';
-                            message.innerHTML = `
-                            	<div class="setup-welcome">
-                                    <h2>Configuration Required</h2>
-                                    <p>The following services are enabled but not fully configured:</p>
-                                    <ul>
-                                    	${enabledButUnconfigured.map(service => `<li>${service}</li>`).join('')}
-                                    </ul>
-                                    <p>Please complete the configuration to use Movie Roulette.</p>
-                            	</div>
-                            `;
-                            contentContainer.insertBefore(message, contentContainer.firstChild);
-
-                            document.querySelector('[data-tab="media"]').click();
-                    	}
-                    }
-            	}
-            }
-
-            const backButton = document.querySelector('.back-button');
+            const backButton = header.querySelector('.back-button');
             if (backButton) {
             	backButton.addEventListener('click', async (e) => {
                     e.preventDefault(); 
@@ -2961,146 +3066,232 @@ document.addEventListener('DOMContentLoaded', function() {
             	});
             }
 
-            if (window.innerWidth <= 640) {
-            	const dropdown = document.querySelector('.dropdown');
-
-            	if (dropdown) {
-                    dropdown.addEventListener('click', function(e) {
-                    	if (e.target.matches('.donate-button, .donate-button *')) {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            this.classList.toggle('active');
-                    	}
-                    });
-
-                    document.addEventListener('click', function(e) {
-                    	if (!dropdown.contains(e.target)) {
-                            dropdown.classList.remove('active');
-                    	}
-                    });
-            	}
+            const dropdown = header.querySelector('.dropdown');
+            const sponsor = dropdown.querySelector('button');
+            function setExpanded(expanded) {
+                dropdown.classList.toggle('active', expanded);
+                sponsor.setAttribute('aria-expanded', String(expanded));
             }
-        
-            const settingsContent = document.querySelector('.settings-content');
-            if (settingsContent) {
-                const observer = new MutationObserver(() => {
-                    handleSectionVisibility(); 
-                });
-
-                observer.observe(settingsContent, {
-                    childList: true, 
-                    subtree: true    
-                });
-
-                setTimeout(handleSectionVisibility, 100); 
-            } else {
-                console.error("Settings content container not found for observer.");
-            }
-
-    	} catch (error) {
-            console.error('Error loading settings:', error);
-            showError('Failed to load settings');
-    	}
-    }
-
-    function handleSectionVisibility() {
-        const allSections = document.querySelectorAll('.settings-content .settings-section');
-        const currentTab = document.querySelector('.tab.active')?.dataset.tab;
-
-        if (window.isAdminUser) {
-            allSections.forEach(section => {
-                section.style.display = '';
+            sponsor.addEventListener('click', () => setExpanded(!dropdown.classList.contains('active')));
+            document.addEventListener('click', event => {
+                if (!dropdown.contains(event.target)) setExpanded(false);
             });
-        } else if (window.isPlexManagedUser) {
-            if (currentTab === 'features') {
-                allSections.forEach(section => {
-                    const title = section.querySelector('h2')?.textContent.trim();
-                    section.style.display = (title === 'General Features') ? '' : 'none';
-                });
-            } else if (currentTab === 'integrations') {
-                allSections.forEach(section => {
-                    const title = section.querySelector('h2')?.textContent.trim();
-                    section.style.display = (title === 'Watch Tracking' || title === 'Now Watching') ? '' : 'none';
-                });
-            } else {
-                allSections.forEach(section => section.style.display = 'none');
-            }
-        } else if (window.isServiceUser) {
-            if (currentTab === 'features') {
-                allSections.forEach(section => {
-                    const title = section.querySelector('h2')?.textContent.trim();
-                    section.style.display = (title === 'General Features') ? '' : 'none';
-                });
-            } else if (currentTab === 'integrations') {
-                allSections.forEach(section => {
-                    const title = section.querySelector('h2')?.textContent.trim();
-                    section.style.display = (title === 'Watch Tracking' || title === 'Now Watching') ? '' : 'none';
-                });
-            } else {
-                allSections.forEach(section => section.style.display = 'none');
-            }
-        } else {
-            if (currentTab === 'features') {
-                allSections.forEach(section => {
-                    const title = section.querySelector('h2')?.textContent.trim();
-                    section.style.display = (title === 'General Features') ? '' : 'none';
-                });
-            } else if (currentTab === 'integrations') {
-                 allSections.forEach(section => {
-                    const title = section.querySelector('h2')?.textContent.trim();
-                    section.style.display = (title === 'Watch Tracking' || title === 'Now Watching') ? '' : 'none';
-                });
-            } else if (currentTab === 'clients') {
-                 allSections.forEach(section => {
-                    section.style.display = '';
-                });
-            } else {
-                 allSections.forEach(section => {
-                    section.style.display = 'none';
-                });
-            }
+            dropdown.addEventListener('focusout', event => {
+                if (!dropdown.contains(event.relatedTarget)) setExpanded(false);
+            });
+            dropdown.addEventListener('keydown', event => {
+                if (event.key === 'Escape') {
+                    setExpanded(false);
+                    sponsor.focus();
+                }
+            });
+        } catch (error) {
+            console.error('Error loading settings:', error);
+            settingsRoot.innerHTML = '<div class="settings-loading" role="alert">Couldn’t load settings. <a href="">Try again</a></div>';
         }
     }
 
-    function loadTabContent(tabName) {
-    	const section = sections[tabName];
-        if (!section) return;
+    const fieldsByKey = new Map(
+        Object.values(sections).flatMap(page => page.sections || [page])
+            .flatMap(section => section.fields.map(field => [field.key, field]))
+    );
 
-        contentContainer.innerHTML = '';
+    function canOpen(tabName) {
+        const definition = tabDefinitions.find(item => item.tab === tabName);
+        if (!definition || (definition.adminOnly && !window.isAdminUser)) return false;
+        if (window.isAdminUser) return true;
+        if (tabName === 'clients') return !window.isServiceUser && !window.isPlexManagedUser;
+        return tabName !== 'integrations';
+    }
 
-    	if (window.isAdminUser === false && ['media', 'auth', 'cache'].includes(tabName)) {
-            contentContainer.innerHTML = `
-            	<div class="admin-required">
-                    <i class="fa-solid fa-lock"></i>
-                    <h3>Admin Access Required</h3>
-                    <p>You need administrator privileges to view this section.</p>
-            	</div>
-            `;
+    function visibleSections(tabName) {
+        if (!canOpen(tabName)) return [];
+        const page = sections[tabName] || sections.integrations;
+        // A provider group has a single destination even though its definition
+        // lives alongside the other integrations.
+        return (page.sections || [page]).filter(section =>
+            (!section.adminOnly || window.isAdminUser) &&
+            (section.view ? section.view === tabName : page === sections[tabName])
+        );
+    }
+
+    function renderNavigation() {
+        for (const { tab, label, icon, hint } of tabDefinitions) {
+            if (!canOpen(tab)) continue;
+            if (isCinema) category.add(new Option(label, tab));
+            const link = document.createElement('a');
+            link.className = 'tab';
+            link.href = `#${tab}`;
+            link.dataset.tab = tab;
+            link.setAttribute('aria-controls', contentContainer.id);
+            link.innerHTML = `<i class="fa-solid ${icon}" aria-hidden="true"></i>
+                <span>${label}${hint ? `<small>${hint}</small>` : ''}</span>`;
+            tabs.appendChild(link);
+        }
+    }
+
+    function openCurrentTab() {
+        let name = window.location.hash.slice(1);
+        if (name === 'integrations' && !window.isAdminUser) name = 'tracking';
+        if (!canOpen(name)) {
+            name = window.isAdminUser ? 'media' : (window.isServiceUser || window.isPlexManagedUser) ? 'tracking' : 'features';
+        }
+        loadTabContent(name);
+        contentContainer.scrollTop = 0;
+        if (category.offsetWidth) {
+            if (header.getBoundingClientRect().top < 0) header.scrollIntoView({block: 'start'});
             return;
-    	}
+        }
+        if (tabs.getBoundingClientRect().top < 0) tabs.scrollIntoView({ block: 'start' });
+        const active = tabs.querySelector('.active');
+        if (tabs.scrollWidth > tabs.clientWidth) active.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
 
-    	if (section.sections) {
-            section.sections.forEach(subSection => {
-            	contentContainer.appendChild(renderSettingsSection(
-                    subSection.title,
-                    currentSettings,
-                    currentOverrides,
-                    subSection.fields
-            	));
+    function renderSetupMessage() {
+        const services = [
+            { name: 'Plex', ...currentSettings.plex, credentials: ['url', 'token', 'movie_libraries'] },
+            { name: 'Jellyfin', ...currentSettings.jellyfin, credentials: ['url', 'api_key', 'user_id'] },
+            { name: 'Emby', ...currentSettings.emby, credentials: ['url', 'api_key', 'user_id'] }
+        ].filter(service => service.enabled);
+        const incomplete = services.filter(service => service.credentials.some(key => !service[key]?.length));
+        if (services.length && !incomplete.length) return;
+        const message = document.createElement('div');
+        message.className = 'setup-message';
+        const title = document.createElement('h2');
+        const text = document.createElement('p');
+        if (services.length) {
+            title.textContent = 'Finish connecting your library';
+            text.textContent = `Complete the settings below for ${incomplete.map(item => item.name).join(', ')}.`;
+        } else {
+            title.textContent = 'Connect your first library';
+            text.textContent = 'Enable Plex, Jellyfin or Emby, then enter your server URL and sign in. You can connect more than one server.';
+        }
+        message.append(title, text);
+        contentContainer.appendChild(message);
+    }
+
+    function loadTabContent(tabName) {
+        const groups = visibleSections(tabName);
+        if (!groups.length) return;
+        for (const link of tabs.children) {
+            const active = link.dataset.tab === tabName;
+            link.classList.toggle('active', active);
+            if (active) link.setAttribute('aria-current', 'page');
+            else link.removeAttribute('aria-current');
+        }
+        contentContainer.dataset.tab = tabName;
+        const section = tabDefinitions.find(item => item.tab === tabName);
+        if (isCinema) {
+            category.value = tabName;
+            category.parentNode.firstElementChild.className = 'fa-solid ' + section.icon;
+        }
+        settingsRoot.dataset.screenDetail = section?.label || 'Movie Roulette';
+        contentContainer.replaceChildren();
+        if (tabName === 'media') renderSetupMessage();
+        for (const group of groups) {
+            const panel = renderSettingsSection(group.title, currentSettings, currentOverrides, group.fields);
+            if (group.view) panel.dataset.view = group.view;
+            contentContainer.appendChild(panel);
+        }
+    }
+
+    function redrawTracking() {
+        const tab = contentContainer.dataset.tab;
+        if (tab === 'tracking') loadTabContent(tab);
+    }
+
+    function initFinder() {
+        const dialog = document.getElementById('settingsSearch');
+        const input = document.getElementById('settingQuery');
+        const list = document.getElementById('settingMatches');
+        const total = document.getElementById('settingTotal');
+        const trigger = document.getElementById('findSetting');
+        const entries = [];
+        for (const { tab, label, hint } of tabDefinitions) {
+            for (const group of visibleSections(tab)) {
+                for (const field of group.fields) {
+                    if (field.adminOnly && !window.isAdminUser) continue;
+                    const title = field.label || group.title;
+                    const category = [label, group.title].filter((value, i, all) =>
+                        value !== title && all.indexOf(value) === i).join(' · ');
+                    const search = [title, category, field.key, field.group, hint, field.keywords]
+                        .join(' ').toLowerCase().replace(/[_.]/g, ' ');
+                    entries.push({ tab, title, category, search, key: field.key });
+                }
+            }
+        }
+
+        let results = [];
+        let index = 0;
+        function select(next) {
+            if (!results.length) return;
+            list.children[index]?.setAttribute('aria-selected', 'false');
+            index = (next + results.length) % results.length;
+            const item = list.children[index];
+            item.setAttribute('aria-selected', 'true');
+            input.setAttribute('aria-activedescendant', item.id);
+            item.scrollIntoView({ block: 'nearest' });
+        }
+
+        function open(entry) {
+            dialog.close();
+            if (location.hash !== `#${entry.tab}`) history.pushState(null, '', `#${entry.tab}`);
+            openCurrentTab();
+            const field = contentContainer.querySelector(`[data-setting="${entry.key}"]`);
+            if (!field) return;
+            field.classList.add('search-hit');
+            field.scrollIntoView({ block: 'center' });
+            const control = field.querySelector('input:not(:disabled), select:not(:disabled), button:not(:disabled)');
+            field.tabIndex = -1;
+            (control?.getClientRects().length ? control : field).focus({ preventScroll: true });
+            setTimeout(() => field.classList.remove('search-hit'), 2000);
+        }
+
+        function filter() {
+            const words = input.value.toLowerCase().trim().split(/\s+/);
+            results = entries.filter(entry => words.every(word => entry.search.includes(word)));
+            list.replaceChildren();
+            input.removeAttribute('aria-activedescendant');
+            results.forEach((entry, i) => {
+                const item = document.createElement('li');
+                item.id = `setting-match-${i}`;
+                item.setAttribute('role', 'option');
+                item.textContent = entry.title;
+                const category = document.createElement('small');
+                category.textContent = entry.category;
+                item.appendChild(category);
+                item.addEventListener('click', () => open(entry));
+                list.appendChild(item);
             });
-    	} else {
-            contentContainer.appendChild(renderSettingsSection(
-            	section.title,
-            	currentSettings,
-            	currentOverrides,
-            	section.fields
-            ));
-    	}
-    
+            total.textContent = results.length
+                ? `${results.length} setting${results.length === 1 ? '' : 's'}` : 'No matching settings';
+            select(0);
+        }
 
-    	if (window.isAdminUser === false) {
-            handleSectionVisibility();
-    	}
+        trigger.addEventListener('click', () => {
+            input.value = '';
+            dialog.showModal();
+            filter();
+        });
+        document.addEventListener('keydown', event => {
+            if (event.key !== '/' || event.ctrlKey || event.altKey || event.metaKey || event.defaultPrevented ||
+                event.target.closest('input, textarea, select, [contenteditable]') ||
+                document.querySelector('dialog[open], .trakt-confirm-dialog, .settings-modal, .custom-modal')) return;
+            event.preventDefault();
+            trigger.click();
+        });
+        dialog.querySelector('button').addEventListener('click', () => dialog.close());
+        // Text selected in the field can be released on the backdrop.
+        let pressed;
+        dialog.addEventListener('pointerdown', event => { pressed = event.target; });
+        dialog.addEventListener('click', event => { if (event.target === dialog && pressed === dialog) dialog.close(); });
+        input.addEventListener('input', filter);
+        input.addEventListener('keydown', event => {
+            if (!results.length || !['Enter', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
+            event.preventDefault();
+            if (event.key === 'Enter') open(results[index]);
+            else select(index + (event.key === 'ArrowDown' ? 1 : -1));
+        });
     }
 
     function showPinDialog(pin) {
@@ -3292,79 +3483,67 @@ document.addEventListener('DOMContentLoaded', function() {
             }
         };
 
-        if (isHeroUI) {
-            const wrapper = document.createElement('div');
-            wrapper.className = 'auth-config-wrapper';
-
-            const configuredCard = document.createElement('div');
-            configuredCard.className = 'credentials-configured-card';
-            if (!isConfigured) configuredCard.classList.add('hidden');
-
-            const cardHeader = document.createElement('div');
-            cardHeader.className = 'credentials-configured-header';
-            cardHeader.innerHTML = '<i class="fa-solid fa-circle-check"></i> Token Configured';
-            configuredCard.appendChild(cardHeader);
-
-            const credList = document.createElement('div');
-            credList.className = 'credentials-list';
-            credList.innerHTML = `
-                <div class="credential-row">
-                    <span class="credential-label">Token</span>
-                    <span class="credential-dots">••••••••••••</span>
-                </div>`;
-            configuredCard.appendChild(credList);
-
-            const reconnectBtn = document.createElement('button');
-            reconnectBtn.className = 'auth-reconnect-btn';
-            reconnectBtn.innerHTML = '<i class="fa-solid fa-arrows-rotate"></i> Reconnect';
-            configuredCard.appendChild(reconnectBtn);
-            wrapper.appendChild(configuredCard);
-
-            const loginForm = document.createElement('div');
-            loginForm.className = 'auth-login-form';
-            if (isConfigured) loginForm.classList.add('hidden');
-
-            const getTokenBtn = document.createElement('button');
-            getTokenBtn.className = 'discover-button';
-            getTokenBtn.innerHTML = '<i class="fa-solid fa-key"></i> Get Token via Plex.tv';
-            loginForm.appendChild(getTokenBtn);
-
-            const cancelBtn = document.createElement('button');
-            cancelBtn.className = 'auth-cancel-btn';
-            cancelBtn.innerHTML = '<i class="fa-solid fa-xmark"></i> Cancel';
-            cancelBtn.style.display = isConfigured ? '' : 'none';
-            loginForm.appendChild(cancelBtn);
-
-            wrapper.appendChild(loginForm);
-            container.appendChild(wrapper);
-
-            const showConfigured = () => {
-                configuredCard.classList.remove('hidden');
-                loginForm.classList.add('hidden');
-            };
-            const showLogin = () => {
-                configuredCard.classList.add('hidden');
-                loginForm.classList.remove('hidden');
-            };
-
-            reconnectBtn.addEventListener('click', showLogin);
-            cancelBtn.addEventListener('click', showConfigured);
-            getTokenBtn.addEventListener('click', () => doPlexPinFlow(getTokenBtn, () => {
-                setNestedValue(currentSettings, 'plex.token', '***');
-                cancelBtn.style.display = '';
-                showConfigured();
-            }));
-            return;
-        }
-
         const wrapper = document.createElement('div');
-        wrapper.className = 'plex-token-wrapper';
-        const getTokenButton = document.createElement('button');
-        getTokenButton.className = 'discover-button';
-        getTokenButton.innerHTML = '<i class="fa-solid fa-key"></i> Get Token via Plex.tv';
-        getTokenButton.addEventListener('click', () => doPlexPinFlow(getTokenButton, null));
-        wrapper.appendChild(getTokenButton);
+        wrapper.className = 'auth-config-wrapper';
+
+        const configuredCard = document.createElement('div');
+        configuredCard.className = 'credentials-configured-card';
+        if (!isConfigured) configuredCard.classList.add('hidden');
+
+        const cardHeader = document.createElement('div');
+        cardHeader.className = 'credentials-configured-header';
+        cardHeader.innerHTML = '<i class="fa-solid fa-circle-check"></i> Token Configured';
+        configuredCard.appendChild(cardHeader);
+
+        const credList = document.createElement('div');
+        credList.className = 'credentials-list';
+        credList.innerHTML = `
+            <div class="credential-row">
+                <span class="credential-label">Token</span>
+                <span class="credential-dots">••••••••••••</span>
+            </div>`;
+        configuredCard.appendChild(credList);
+
+        const reconnectBtn = document.createElement('button');
+        reconnectBtn.className = 'auth-reconnect-btn';
+        reconnectBtn.innerHTML = '<i class="fa-solid fa-arrows-rotate"></i> Reconnect';
+        configuredCard.appendChild(reconnectBtn);
+        wrapper.appendChild(configuredCard);
+
+        const loginForm = document.createElement('div');
+        loginForm.className = 'auth-login-form';
+        if (isConfigured) loginForm.classList.add('hidden');
+
+        const getTokenBtn = document.createElement('button');
+        getTokenBtn.className = 'discover-button';
+        getTokenBtn.innerHTML = '<i class="fa-solid fa-key"></i> Get Token via Plex.tv';
+        loginForm.appendChild(getTokenBtn);
+
+        const cancelBtn = document.createElement('button');
+        cancelBtn.className = 'auth-cancel-btn';
+        cancelBtn.innerHTML = '<i class="fa-solid fa-xmark"></i> Cancel';
+        cancelBtn.style.display = isConfigured ? '' : 'none';
+        loginForm.appendChild(cancelBtn);
+
+        wrapper.appendChild(loginForm);
         container.appendChild(wrapper);
+
+        const showConfigured = () => {
+            configuredCard.classList.remove('hidden');
+            loginForm.classList.add('hidden');
+        };
+        const showLogin = () => {
+            configuredCard.classList.add('hidden');
+            loginForm.classList.remove('hidden');
+        };
+
+        reconnectBtn.addEventListener('click', showLogin);
+        cancelBtn.addEventListener('click', showConfigured);
+        getTokenBtn.addEventListener('click', () => doPlexPinFlow(getTokenBtn, () => {
+            setNestedValue(currentSettings, 'plex.token', '***');
+            cancelBtn.style.display = '';
+            showConfigured();
+        }));
     }
 
     function renderPlexLibrariesConfig(container) {
@@ -3384,111 +3563,50 @@ document.addEventListener('DOMContentLoaded', function() {
         const savedLibsRaw = getNestedValue(currentSettings, 'plex.movie_libraries') || '';
         const savedLibs = savedLibsRaw.split(',').map(l => l.trim()).filter(Boolean);
 
-        if (isHeroUI) {
-            const wrapper = document.createElement('div');
-            wrapper.className = 'plex-libraries-heroui';
-
-            const pillRow = document.createElement('div');
-            pillRow.className = 'libraries-pill-row';
-            if (!savedLibs.length) pillRow.classList.add('hidden');
-
-            const renderPills = (libs) => {
-                pillRow.innerHTML = '';
-                libs.forEach(lib => {
-                    const pill = document.createElement('span');
-                    pill.className = 'lib-pill';
-                    pill.textContent = lib;
-                    pillRow.appendChild(pill);
-                });
-                const editBtn = document.createElement('button');
-                editBtn.className = 'lib-edit-btn';
-                editBtn.textContent = 'Edit';
-                editBtn.addEventListener('click', () => {
-                    pillRow.classList.add('hidden');
-                    editRow.classList.remove('hidden');
-                });
-                pillRow.appendChild(editBtn);
-            };
-            renderPills(savedLibs);
-            wrapper.appendChild(pillRow);
-
-            const editRow = document.createElement('div');
-            editRow.className = 'libraries-edit-row';
-            if (savedLibs.length) editRow.classList.add('hidden');
-
-            const librariesInput = createInput('text', savedLibsRaw, false, null, 'Comma-separated library names');
-            editRow.appendChild(librariesInput);
-
-            const fetchBtn = document.createElement('button');
-            fetchBtn.className = 'discover-button';
-            fetchBtn.innerHTML = '<i class="fa-solid fa-sync"></i> Fetch Libraries';
-            fetchBtn.addEventListener('click', async () => {
-                try {
-                    const plexUrl = getNestedValue(currentSettings, 'plex.url');
-                    const plexToken = getNestedValue(currentSettings, 'plex.token');
-                    if (!plexUrl || !plexToken) { showError('Please configure Plex URL and token first'); return; }
-                    fetchBtn.disabled = true;
-                    fetchBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Fetching...';
-                    const response = await fetch('/api/plex/libraries', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
-                        body: JSON.stringify({ plex_url: plexUrl, plex_token: plexToken })
-                    });
-                    if (!response.ok) throw new Error('Failed to fetch libraries');
-                    const data = await response.json();
-                    showLibraryDialog(data.libraries, librariesInput);
-                } catch (error) {
-                    showError(error.message);
-                } finally {
-                    fetchBtn.disabled = false;
-                    fetchBtn.innerHTML = '<i class="fa-solid fa-sync"></i> Fetch Libraries';
-                }
-            });
-            editRow.appendChild(fetchBtn);
-
-            const doneBtn = document.createElement('button');
-            doneBtn.className = 'lib-edit-btn';
-            doneBtn.textContent = 'Done';
-            doneBtn.addEventListener('click', async () => {
-                const val = librariesInput.value.trim();
-                await handleSettingChange('plex.movie_libraries', val);
-                const newLibs = val.split(',').map(l => l.trim()).filter(Boolean);
-                renderPills(newLibs);
-                if (newLibs.length) {
-                    pillRow.classList.remove('hidden');
-                    editRow.classList.add('hidden');
-                }
-            });
-            editRow.appendChild(doneBtn);
-            wrapper.appendChild(editRow);
-            container.appendChild(wrapper);
-            return;
-        }
-
         const wrapper = document.createElement('div');
-        wrapper.className = 'plex-libraries-wrapper';
-        const inputGroup = document.createElement('div');
-        inputGroup.className = 'input-group';
+        wrapper.className = 'plex-libraries-heroui';
 
-        const librariesInput = createInput(
-            'text',
-            savedLibsRaw,
-            false,
-            (value) => handleSettingChange('plex.movie_libraries', value),
-            'Comma-separated library names'
-        );
+        const pillRow = document.createElement('div');
+        pillRow.className = 'libraries-pill-row';
+        if (!savedLibs.length) pillRow.classList.add('hidden');
 
-        const fetchButton = document.createElement('button');
-        fetchButton.className = 'discover-button';
-        fetchButton.innerHTML = '<i class="fa-solid fa-sync"></i> Fetch Libraries';
+        const renderPills = (libs) => {
+            pillRow.innerHTML = '';
+            libs.forEach(lib => {
+                const pill = document.createElement('span');
+                pill.className = 'lib-pill';
+                pill.textContent = lib;
+                pillRow.appendChild(pill);
+            });
+            const editBtn = document.createElement('button');
+            editBtn.className = 'lib-edit-btn';
+            editBtn.textContent = 'Edit';
+            editBtn.addEventListener('click', () => {
+                pillRow.classList.add('hidden');
+                editRow.classList.remove('hidden');
+            });
+            pillRow.appendChild(editBtn);
+        };
+        renderPills(savedLibs);
+        wrapper.appendChild(pillRow);
 
-        fetchButton.addEventListener('click', async () => {
+        const editRow = document.createElement('div');
+        editRow.className = 'libraries-edit-row';
+        if (savedLibs.length) editRow.classList.add('hidden');
+
+        const librariesInput = createInput('text', savedLibsRaw, false, null, 'Comma-separated library names');
+        editRow.appendChild(librariesInput);
+
+        const fetchBtn = document.createElement('button');
+        fetchBtn.className = 'discover-button';
+        fetchBtn.innerHTML = '<i class="fa-solid fa-sync"></i> Fetch Libraries';
+        fetchBtn.addEventListener('click', async () => {
             try {
                 const plexUrl = getNestedValue(currentSettings, 'plex.url');
                 const plexToken = getNestedValue(currentSettings, 'plex.token');
                 if (!plexUrl || !plexToken) { showError('Please configure Plex URL and token first'); return; }
-                fetchButton.disabled = true;
-                fetchButton.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Fetching...';
+                fetchBtn.disabled = true;
+                fetchBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Fetching...';
                 const response = await fetch('/api/plex/libraries', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
@@ -3500,14 +3618,27 @@ document.addEventListener('DOMContentLoaded', function() {
             } catch (error) {
                 showError(error.message);
             } finally {
-                fetchButton.disabled = false;
-                fetchButton.innerHTML = '<i class="fa-solid fa-sync"></i> Fetch Libraries';
+                fetchBtn.disabled = false;
+                fetchBtn.innerHTML = '<i class="fa-solid fa-sync"></i> Fetch Libraries';
             }
         });
+        editRow.appendChild(fetchBtn);
 
-        inputGroup.appendChild(librariesInput);
-        wrapper.appendChild(inputGroup);
-        wrapper.appendChild(fetchButton);
+        const doneBtn = document.createElement('button');
+        doneBtn.className = 'lib-edit-btn';
+        doneBtn.textContent = 'Done';
+        doneBtn.addEventListener('click', async () => {
+            const val = librariesInput.value.trim();
+            await handleSettingChange('plex.movie_libraries', val);
+            const newLibs = val.split(',').map(l => l.trim()).filter(Boolean);
+            renderPills(newLibs);
+            if (newLibs.length) {
+                pillRow.classList.remove('hidden');
+                editRow.classList.add('hidden');
+            }
+        });
+        editRow.appendChild(doneBtn);
+        wrapper.appendChild(editRow);
         container.appendChild(wrapper);
     }
 
@@ -3603,98 +3734,79 @@ document.addEventListener('DOMContentLoaded', function() {
             }
         };
 
-        if (isHeroUI) {
-            const wrapper = document.createElement('div');
-            wrapper.className = 'auth-config-wrapper';
-
-            const configuredCard = document.createElement('div');
-            configuredCard.className = 'credentials-configured-card';
-            if (!isConfigured) configuredCard.classList.add('hidden');
-
-            const cardHeader = document.createElement('div');
-            cardHeader.className = 'credentials-configured-header';
-            cardHeader.innerHTML = '<i class="fa-solid fa-circle-check"></i> Credentials Configured';
-            configuredCard.appendChild(cardHeader);
-
-            const credList = document.createElement('div');
-            credList.className = 'credentials-list';
-            credList.innerHTML = `
-                <div class="credential-row">
-                    <span class="credential-label">API Key</span>
-                    <span class="credential-dots">••••••••••••</span>
-                </div>
-                <div class="credential-row">
-                    <span class="credential-label">User ID</span>
-                    <span class="credential-dots">••••••••••••</span>
-                </div>`;
-            configuredCard.appendChild(credList);
-
-            const reconnectBtn = document.createElement('button');
-            reconnectBtn.className = 'auth-reconnect-btn';
-            reconnectBtn.innerHTML = '<i class="fa-solid fa-arrows-rotate"></i> Reconnect';
-            configuredCard.appendChild(reconnectBtn);
-            wrapper.appendChild(configuredCard);
-
-            const loginForm = document.createElement('div');
-            loginForm.className = 'auth-login-form';
-            if (isConfigured) loginForm.classList.add('hidden');
-
-            const usernameInput = createInput('text', '', false, null, 'Jellyfin username');
-            const passwordInput = createInput('password', '', false, null, 'Password');
-            const loginButton = document.createElement('button');
-            loginButton.className = 'discover-button';
-            loginButton.innerHTML = '<i class="fa-solid fa-key"></i> Connect';
-
-            loginForm.appendChild(createLabel('Username'));
-            loginForm.appendChild(usernameInput);
-            loginForm.appendChild(createLabel('Password'));
-            loginForm.appendChild(passwordInput);
-            loginForm.appendChild(loginButton);
-
-            const cancelBtn = document.createElement('button');
-            cancelBtn.className = 'auth-cancel-btn';
-            cancelBtn.innerHTML = '<i class="fa-solid fa-xmark"></i> Cancel';
-            cancelBtn.style.display = isConfigured ? '' : 'none';
-            loginForm.appendChild(cancelBtn);
-
-            wrapper.appendChild(loginForm);
-            container.appendChild(wrapper);
-
-            const showConfigured = () => {
-                configuredCard.classList.remove('hidden');
-                loginForm.classList.add('hidden');
-            };
-            const showLogin = () => {
-                configuredCard.classList.add('hidden');
-                loginForm.classList.remove('hidden');
-            };
-
-            reconnectBtn.addEventListener('click', showLogin);
-            cancelBtn.addEventListener('click', showConfigured);
-            loginButton.addEventListener('click', () => doLogin(usernameInput, passwordInput, loginButton, () => {
-                setNestedValue(currentSettings, 'jellyfin.api_key', '***');
-                setNestedValue(currentSettings, 'jellyfin.user_id', '***');
-                cancelBtn.style.display = '';
-                showConfigured();
-            }));
-            return;
-        }
-
         const wrapper = document.createElement('div');
-        wrapper.className = 'jellyfin-auth-wrapper';
+        wrapper.className = 'auth-config-wrapper';
+
+        const configuredCard = document.createElement('div');
+        configuredCard.className = 'credentials-configured-card';
+        if (!isConfigured) configuredCard.classList.add('hidden');
+
+        const cardHeader = document.createElement('div');
+        cardHeader.className = 'credentials-configured-header';
+        cardHeader.innerHTML = '<i class="fa-solid fa-circle-check"></i> Credentials Configured';
+        configuredCard.appendChild(cardHeader);
+
+        const credList = document.createElement('div');
+        credList.className = 'credentials-list';
+        credList.innerHTML = `
+            <div class="credential-row">
+                <span class="credential-label">API Key</span>
+                <span class="credential-dots">••••••••••••</span>
+            </div>
+            <div class="credential-row">
+                <span class="credential-label">User ID</span>
+                <span class="credential-dots">••••••••••••</span>
+            </div>`;
+        configuredCard.appendChild(credList);
+
+        const reconnectBtn = document.createElement('button');
+        reconnectBtn.className = 'auth-reconnect-btn';
+        reconnectBtn.innerHTML = '<i class="fa-solid fa-arrows-rotate"></i> Reconnect';
+        configuredCard.appendChild(reconnectBtn);
+        wrapper.appendChild(configuredCard);
+
+        const loginForm = document.createElement('div');
+        loginForm.className = 'auth-login-form';
+        if (isConfigured) loginForm.classList.add('hidden');
+
         const usernameInput = createInput('text', '', false, null, 'Jellyfin username');
         const passwordInput = createInput('password', '', false, null, 'Password');
         const loginButton = document.createElement('button');
         loginButton.className = 'discover-button';
         loginButton.innerHTML = '<i class="fa-solid fa-key"></i> Connect';
-        loginButton.addEventListener('click', () => doLogin(usernameInput, passwordInput, loginButton, null));
 
-        wrapper.appendChild(createLabel('Username'));
-        wrapper.appendChild(usernameInput);
-        wrapper.appendChild(createLabel('Password'));
-        wrapper.appendChild(passwordInput);
-        wrapper.appendChild(loginButton);
+        loginForm.appendChild(createLabel('Username'));
+        loginForm.appendChild(usernameInput);
+        loginForm.appendChild(createLabel('Password'));
+        loginForm.appendChild(passwordInput);
+        loginForm.appendChild(loginButton);
+
+        const cancelBtn = document.createElement('button');
+        cancelBtn.className = 'auth-cancel-btn';
+        cancelBtn.innerHTML = '<i class="fa-solid fa-xmark"></i> Cancel';
+        cancelBtn.style.display = isConfigured ? '' : 'none';
+        loginForm.appendChild(cancelBtn);
+
+        wrapper.appendChild(loginForm);
         container.appendChild(wrapper);
+
+        const showConfigured = () => {
+            configuredCard.classList.remove('hidden');
+            loginForm.classList.add('hidden');
+        };
+        const showLogin = () => {
+            configuredCard.classList.add('hidden');
+            loginForm.classList.remove('hidden');
+        };
+
+        reconnectBtn.addEventListener('click', showLogin);
+        cancelBtn.addEventListener('click', showConfigured);
+        loginButton.addEventListener('click', () => doLogin(usernameInput, passwordInput, loginButton, () => {
+            setNestedValue(currentSettings, 'jellyfin.api_key', '***');
+            setNestedValue(currentSettings, 'jellyfin.user_id', '***');
+            cancelBtn.style.display = '';
+            showConfigured();
+        }));
     }
 
     function renderEmbyAuthConfig(container) {
@@ -3718,87 +3830,43 @@ document.addEventListener('DOMContentLoaded', function() {
         const savedUserId = getNestedValue(currentSettings, 'emby.user_id') || '';
         const isConfigured = savedApiKey === '***' || savedUserId === '***';
 
-        if (isHeroUI) {
-            const wrapper = document.createElement('div');
-            wrapper.className = 'auth-config-wrapper';
-
-            const configuredCard = document.createElement('div');
-            configuredCard.className = 'credentials-configured-card';
-            if (!isConfigured) configuredCard.classList.add('hidden');
-
-            const cardHeader = document.createElement('div');
-            cardHeader.className = 'credentials-configured-header';
-            cardHeader.innerHTML = '<i class="fa-solid fa-circle-check"></i> Credentials Configured';
-            configuredCard.appendChild(cardHeader);
-
-            const credList = document.createElement('div');
-            credList.className = 'credentials-list';
-            credList.innerHTML = `
-                <div class="credential-row">
-                    <span class="credential-label">API Key</span>
-                    <span class="credential-dots">••••••••••••</span>
-                </div>
-                <div class="credential-row">
-                    <span class="credential-label">User ID</span>
-                    <span class="credential-dots">••••••••••••</span>
-                </div>`;
-            configuredCard.appendChild(credList);
-
-            const reconnectBtn = document.createElement('button');
-            reconnectBtn.className = 'auth-reconnect-btn';
-            reconnectBtn.innerHTML = '<i class="fa-solid fa-arrows-rotate"></i> Reconnect';
-            configuredCard.appendChild(reconnectBtn);
-            wrapper.appendChild(configuredCard);
-
-            const loginForm = document.createElement('div');
-            loginForm.className = 'auth-login-form';
-            if (isConfigured) loginForm.classList.add('hidden');
-
-            const loginMethods = document.createElement('div');
-            loginMethods.className = 'emby-login-methods';
-
-            const connectButton = document.createElement('button');
-            connectButton.className = 'discover-button';
-            connectButton.innerHTML = '<i class="fa-solid fa-link"></i> Emby Connect';
-            connectButton.addEventListener('click', () => showEmbyConnectDialog());
-
-            const localButton = document.createElement('button');
-            localButton.className = 'discover-button';
-            localButton.innerHTML = '<i class="fa-solid fa-user"></i> Local Login';
-            localButton.addEventListener('click', () => showEmbyLocalLoginDialog());
-
-            loginMethods.appendChild(connectButton);
-            loginMethods.appendChild(localButton);
-            loginForm.appendChild(loginMethods);
-
-            const cancelBtn = document.createElement('button');
-            cancelBtn.className = 'auth-cancel-btn';
-            cancelBtn.innerHTML = '<i class="fa-solid fa-xmark"></i> Cancel';
-            cancelBtn.style.display = isConfigured ? '' : 'none';
-            loginForm.appendChild(cancelBtn);
-
-            wrapper.appendChild(loginForm);
-            container.appendChild(wrapper);
-
-            const showConfigured = () => {
-                configuredCard.classList.remove('hidden');
-                loginForm.classList.add('hidden');
-            };
-            const showLogin = () => {
-                configuredCard.classList.add('hidden');
-                loginForm.classList.remove('hidden');
-            };
-
-            reconnectBtn.addEventListener('click', showLogin);
-            cancelBtn.addEventListener('click', showConfigured);
-            return;
-        }
-
         const wrapper = document.createElement('div');
-        wrapper.className = 'emby-auth-wrapper';
+        wrapper.className = 'auth-config-wrapper';
 
-        const authGroup = document.createElement('div');
-        authGroup.className = 'auth-buttons-group';
+        const configuredCard = document.createElement('div');
+        configuredCard.className = 'credentials-configured-card';
+        if (!isConfigured) configuredCard.classList.add('hidden');
+
+        const cardHeader = document.createElement('div');
+        cardHeader.className = 'credentials-configured-header';
+        cardHeader.innerHTML = '<i class="fa-solid fa-circle-check"></i> Credentials Configured';
+        configuredCard.appendChild(cardHeader);
+
+        const credList = document.createElement('div');
+        credList.className = 'credentials-list';
+        credList.innerHTML = `
+            <div class="credential-row">
+                <span class="credential-label">API Key</span>
+                <span class="credential-dots">••••••••••••</span>
+            </div>
+            <div class="credential-row">
+                <span class="credential-label">User ID</span>
+                <span class="credential-dots">••••••••••••</span>
+            </div>`;
+        configuredCard.appendChild(credList);
+
+        const reconnectBtn = document.createElement('button');
+        reconnectBtn.className = 'auth-reconnect-btn';
+        reconnectBtn.innerHTML = '<i class="fa-solid fa-arrows-rotate"></i> Reconnect';
+        configuredCard.appendChild(reconnectBtn);
+        wrapper.appendChild(configuredCard);
+
+        const loginForm = document.createElement('div');
+        loginForm.className = 'auth-login-form';
+        if (isConfigured) loginForm.classList.add('hidden');
+
+        const loginMethods = document.createElement('div');
+        loginMethods.className = 'emby-login-methods';
 
         const connectButton = document.createElement('button');
         connectButton.className = 'discover-button';
@@ -3810,10 +3878,30 @@ document.addEventListener('DOMContentLoaded', function() {
         localButton.innerHTML = '<i class="fa-solid fa-user"></i> Local Login';
         localButton.addEventListener('click', () => showEmbyLocalLoginDialog());
 
-        authGroup.appendChild(connectButton);
-        authGroup.appendChild(localButton);
-        wrapper.appendChild(authGroup);
+        loginMethods.appendChild(connectButton);
+        loginMethods.appendChild(localButton);
+        loginForm.appendChild(loginMethods);
+
+        const cancelBtn = document.createElement('button');
+        cancelBtn.className = 'auth-cancel-btn';
+        cancelBtn.innerHTML = '<i class="fa-solid fa-xmark"></i> Cancel';
+        cancelBtn.style.display = isConfigured ? '' : 'none';
+        loginForm.appendChild(cancelBtn);
+
+        wrapper.appendChild(loginForm);
         container.appendChild(wrapper);
+
+        const showConfigured = () => {
+            configuredCard.classList.remove('hidden');
+            loginForm.classList.add('hidden');
+        };
+        const showLogin = () => {
+            configuredCard.classList.add('hidden');
+            loginForm.classList.remove('hidden');
+        };
+
+        reconnectBtn.addEventListener('click', showLogin);
+        cancelBtn.addEventListener('click', showConfigured);
     }
 
     function showEmbyServerSelectionDialog(servers, connectUserId) {
@@ -5077,7 +5165,12 @@ document.addEventListener('DOMContentLoaded', function() {
             globalSection.appendChild(globalTitle);
 
             const globalStats = data.global_cache ? data.global_cache.stats : null;
-            const services = globalStats ? Object.keys(globalStats).filter(k => k !== 'username') : [];
+            const services = ['plex', 'jellyfin', 'emby'].filter(name =>
+                globalStats?.[name] && (globalStats[name].configured !== false || globalStats[name].cache_exists));
+            const explanation = document.createElement('p');
+            explanation.className = 'setting-description cache-explanation';
+            explanation.textContent = 'Cinema and Modern share the same Plex movie files. Jellyfin and Emby load a separate list for each viewer and reuse it for up to 90 seconds. Collections builds its own list when you open it.';
+            globalSection.appendChild(explanation);
 
             if (services.length === 0) {
                 const empty = document.createElement('p');
@@ -5098,7 +5191,9 @@ document.addEventListener('DOMContentLoaded', function() {
                 const refreshAllBtn = document.createElement('button');
                 refreshAllBtn.className = 'discover-button';
                 refreshAllBtn.innerHTML = '<i class="fa-solid fa-rotate"></i> Refresh All';
-                refreshAllBtn.addEventListener('click', () => doRefreshGlobal(services));
+                const ready = services.filter(name => globalStats[name].configured !== false && !globalStats[name].refreshing);
+                refreshAllBtn.disabled = !ready.length;
+                refreshAllBtn.addEventListener('click', () => doRefreshGlobal(ready));
 
                 globalActions.appendChild(refreshAllBtn);
                 globalSection.appendChild(globalActions);
@@ -5115,7 +5210,7 @@ document.addEventListener('DOMContentLoaded', function() {
             const userNote = document.createElement('p');
             userNote.className = 'setting-description';
             userNote.style.marginBottom = '12px';
-            userNote.textContent = 'Per-user caches are Plex-only. Emby and Jellyfin users share the global cache shown above.';
+            userNote.textContent = 'Plex accounts can have their own files. The Jellyfin and Emby files above are shared indexes for matching titles.';
             userSection.appendChild(userNote);
 
             const users = data.users || [];
@@ -5139,33 +5234,37 @@ document.addEventListener('DOMContentLoaded', function() {
             }
 
             wrapper.appendChild(userSection);
+            if (services.some(name => globalStats[name].refreshing)) {
+                setTimeout(() => { if (wrapper.isConnected && !document.hidden) loadCacheData(); }, 5000);
+            }
         }
 
         function createGlobalServiceCard(service, stats) {
             const card = document.createElement('div');
             card.className = 'cache-service-card';
 
-            const cacheExistsHtml = stats.cache_exists
-                ? '<span class="cache-stat-yes"><i class="fa-solid fa-check"></i> Yes</span>'
-                : '<span class="cache-stat-no"><i class="fa-solid fa-xmark"></i> No</span>';
-
-            const unwatchedHtml = (service === 'plex')
-                ? `<span>${stats.unwatched_count}</span>`
-                : stats.unwatched_count !== null && stats.unwatched_count !== undefined
-                    ? `<span>${stats.unwatched_count}</span>`
-                    : '<span class="cache-stat-na" title="Service unavailable">—</span>';
-
-            const refreshNote = (service !== 'plex')
-                ? `<div class="cache-stat-row cache-stat-note"><span class="cache-stat-label">Refresh rebuilds:</span><span class="cache-stat-na">All Movies only</span></div>`
-                : '';
-
-            card.innerHTML = `
-                <div class="cache-card-name">${service}</div>
-                <div class="cache-stat-row"><span class="cache-stat-label">Unwatched:</span>${unwatchedHtml}</div>
-                <div class="cache-stat-row"><span class="cache-stat-label">All Movies:</span><span>${stats.all_count}</span></div>
-                <div class="cache-stat-row"><span class="cache-stat-label">Cache Exists:</span>${cacheExistsHtml}</div>
-                ${refreshNote}
-            `;
+            const title = document.createElement('div');
+            title.className = 'cache-card-name';
+            title.textContent = {plex: 'Plex', emby: 'Emby', jellyfin: 'Jellyfin'}[service];
+            card.appendChild(title);
+            function metric(name, value) {
+                const row = document.createElement('div');
+                row.className = 'cache-stat-row';
+                const key = document.createElement('span');
+                key.className = 'cache-stat-label';
+                key.textContent = name;
+                const text = document.createElement('span');
+                text.textContent = value ?? '—';
+                row.append(key, text);
+                card.appendChild(row);
+            }
+            metric('Cache', stats.refreshing ? 'Updating…' : stats.configured === false ? 'Offline' :
+                stats.cache_exists ? 'Ready' : 'Not built');
+            metric('All movies', stats.all_count);
+            metric('Unwatched', stats.unwatched_count);
+            metric('Last file update', stats.updated_at ? new Date(stats.updated_at * 1000).toLocaleString(
+                undefined, {day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit'}) : '—');
+            if (service !== 'plex') metric('Refresh', 'All movies only');
 
             const actions = document.createElement('div');
             actions.className = 'user-actions';
@@ -5177,7 +5276,9 @@ document.addEventListener('DOMContentLoaded', function() {
             refreshBtn.className = 'user-action';
             refreshBtn.title = refreshTitle;
             refreshBtn.innerHTML = '<i class="fa-solid fa-rotate"></i>';
-            refreshBtn.addEventListener('click', () => doRefreshGlobalService(service));
+            refreshBtn.setAttribute('aria-label', 'Refresh ' + title.textContent + ' cache');
+            refreshBtn.disabled = stats.configured === false || stats.refreshing;
+            refreshBtn.addEventListener('click', () => doRefreshGlobal([service]));
             actions.appendChild(refreshBtn);
 
             card.appendChild(actions);
@@ -5227,38 +5328,25 @@ document.addEventListener('DOMContentLoaded', function() {
         }
 
         async function doRefreshGlobal(services) {
-            try {
-                const csrf = getCsrfToken();
-                await Promise.all(services.map(s =>
-                    fetch('/api/refresh_global_cache', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf },
-                        body: JSON.stringify({ service: s })
-                    })
-                ));
-                showSuccess('Global cache refresh started for all services!');
-                setTimeout(loadCacheData, 1500);
-            } catch (err) {
-                showError(err.message);
-            }
-        }
-
-        async function doRefreshGlobalService(service) {
-            try {
-                const resp = await fetch('/api/refresh_global_cache', {
+            for (const control of wrapper.querySelectorAll('button')) control.disabled = true;
+            const results = await Promise.allSettled(services.map(async service => {
+                const response = await fetch('/api/refresh_global_cache', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
                     body: JSON.stringify({ service })
                 });
-                if (!resp.ok) {
-                    const d = await resp.json();
-                    throw new Error(d.message || `Failed to refresh ${service} cache`);
-                }
-                showSuccess(`Global ${service} cache refresh started!`);
-                setTimeout(loadCacheData, 1000);
-            } catch (err) {
-                showError(err.message);
+                const data = await response.json().catch(() => null);
+                if (!response.ok || !data?.success) throw new Error(data?.message || 'Refresh unavailable');
+            }));
+            const failed = services.filter((_, i) => results[i].status === 'rejected');
+            const started = services.length - failed.length;
+            if (failed.length) {
+                const prefix = started ? started + (started === 1 ? ' refresh started. ' : ' refreshes started. ') : '';
+                showError(prefix + 'Could not start a refresh for ' + failed.join(', ') + '. Check the server and try again.');
+            } else {
+                showSuccess(services.length === 1 ? 'Cache refresh started' : 'Cache refreshes started');
             }
+            setTimeout(() => { if (wrapper.isConnected) loadCacheData(); }, 1200);
         }
 
         async function doRefreshUserCache(username) {

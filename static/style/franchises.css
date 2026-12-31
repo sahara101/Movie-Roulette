@@ -1,0 +1,445 @@
+/* Cinema collections. Modern has its own grid and overlays. */
+.franchises {
+    display: flex;
+    flex-direction: column;
+    width: min(1512px, 100% - var(--gutter) * 2);
+    margin: clamp(30px, 4vw, 65px) auto 60px;
+    padding: 0;
+}
+.toolbar, .franchise-tools {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+    padding: 0;
+    margin: 0 0 27px;
+}
+.franchise-title h1 {
+    font-size: clamp(36px, 3.8vw, 60px);
+    line-height: 1.06;
+    font-weight: 800;
+    letter-spacing: -.055em;
+    margin: 0;
+}
+#collection-count {
+    min-height: 1.5em;
+    margin: 8px 0 0;
+    font-size: 15px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+}
+.toolbar .search-container {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    max-width: 520px;
+    min-width: 0;
+    gap: 12px;
+}
+.franchise-search {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    color: var(--muted);
+}
+.franchise-search > i {
+    position: absolute;
+    top: 50%;
+    left: 16px;
+    transform: translateY(-50%);
+    pointer-events: none;
+    font-size: 14px;
+}
+#search-collections, #sort-collections {
+    width: 100%;
+    border: 1px solid var(--line);
+    background-color: var(--panel);
+    border-radius: 10px;
+    padding-inline-start: 42px;
+    height: 46px;
+    font: 500 15px var(--font);
+    color: var(--text);
+}
+#search-collections { padding-inline-end: 36px; }
+#search-collections::placeholder { color: var(--muted); }
+#search-collections:focus { border-color: var(--gold); outline-offset: 2px; }
+.toolbar .clear-search {
+    position: absolute;
+    inset: 3px 4px 3px auto;
+    border: none;
+    background: none;
+    color: var(--soft);
+    font-size: 22px;
+    width: 34px;
+    border-radius: 7px;
+}
+.toolbar #random-collection-btn, .filter-shuffle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    gap: 10px;
+    height: 46px;
+    padding: 0 20px;
+    font: 750 15px var(--font);
+    background: var(--gold);
+    color: #20180a;
+    border-radius: 10px;
+}
+.toolbar #random-collection-btn:disabled { opacity: .5; cursor: default; }
+.franchise-tools {
+    margin-bottom: 24px;
+    border-bottom: 1px solid var(--line);
+    padding-bottom: 14px;
+}
+.franchise-filters { display: flex; flex-wrap: wrap; gap: 5px; }
+.franchise-filters button {
+    background: none;
+    color: var(--soft);
+    border: 1px solid transparent;
+    border-radius: 999px;
+    font: 620 14px/1.25 var(--font);
+    padding: 10px 15px;
+    cursor: pointer;
+}
+.franchise-filters button[aria-pressed="true"] {
+    color: var(--gold);
+    background: #ffbf4717;
+    border-color: #ffbf4755;
+}
+#sort-collections {
+    width: auto;
+    background-color: var(--ink);
+    color: var(--soft);
+    padding-inline-start: 12px;
+    font-size: 14px;
+    height: 40px;
+    cursor: pointer;
+}
+#collections-message { display: grid; justify-items: center; gap: 20px; margin: 60px auto; color: var(--soft); text-align: center; }
+#more-collections { align-self: center; margin-top: 24px; }
+
+/* Preserve the poster and synopsis side by side, including on narrow screens. */
+:is(#collection-grid, .collection-movies) {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(345px, 100%), 1fr));
+    gap: clamp(14px, 1.5vw, 24px);
+    margin: 0;
+    padding: 0;
+}
+.collection-card {
+    display: grid;
+    grid-template-columns: 36% minmax(0, 1fr);
+    overflow: hidden;
+    position: relative;
+    margin: 0;
+    min-width: 0;
+    background-color: var(--panel);
+    border-radius: 16px;
+    box-shadow: inset 0 0 0 1px #ffffff12;
+    transition: background-color .18s, box-shadow .18s;
+}
+.collection-card .card_left {
+    position: relative;
+    align-self: stretch;
+    width: 100%;
+    height: auto;
+    padding: 0;
+    border: none;
+    background: var(--well);
+}
+.collection-card .card_left:focus-visible { outline-offset: -4px; }
+.collection-card .card_left::before {
+    content: "";
+    display: block;
+    padding-bottom: 150%;
+}
+.collection-card .card_left img {
+    width: 100%;
+    height: 100%;
+    position: absolute;
+    inset: 0;
+    object-fit: cover;
+    border-radius: 0;
+}
+.collection-card .card_left img.no-poster {
+    object-fit: contain; width: 58%; height: auto; margin: auto;
+}
+.collection-card .card_left:has(.no-poster) { background: linear-gradient(150deg, #342a22, #16171b 72%); }
+.collection-card .card_right, .card_right__details {
+    display: flex;
+    flex-direction: column;
+}
+.collection-card .card_right {
+    width: 100%;
+    min-width: 0;
+    height: auto;
+    padding: 18px;
+    color: var(--text);
+    font-family: var(--font);
+    gap: 10px;
+    overflow: visible;
+}
+.collection-card :is(h2, h4) {
+    margin: 0;
+    font: 750 19px/1.18 var(--font);
+    letter-spacing: -.035em;
+    overflow-wrap: anywhere;
+}
+.franchise-open, .movie-title-link {
+    background: none;
+    color: inherit;
+    border: none;
+    font: inherit;
+    letter-spacing: inherit;
+    text-align: left;
+    overflow-wrap: anywhere;
+    padding: 0;
+    cursor: pointer;
+}
+.franchise-open:not(:disabled):active { transform: none; }
+.franchise-open::after { content: ""; position: absolute; inset: 0; }
+#collection-grid .collection-card:focus-within {
+    outline: 3px solid var(--gold);
+    outline-offset: 3px;
+}
+.franchise-open:focus-visible { outline: none; }
+.card_right__details { flex: 1; }
+.collection-card .card_right__review { padding: 0; margin: 0; overflow: visible; }
+.collection-card .card_right__review p {
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    color: var(--muted);
+    font: 450 14px/1.45 var(--font);
+    letter-spacing: normal;
+    max-height: none;
+}
+.collection-card .read-more-link {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 5px;
+    color: var(--soft);
+    font: 630 13px/1.4 var(--font);
+}
+.read-more-link i { font-size: 10px; }
+.franchise-progress-label {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 2px 6px;
+    font: 560 13px/1.4 var(--font);
+    font-variant-numeric: tabular-nums;
+    color: var(--soft);
+}
+.franchise-progress-label .ready { color: #85ddb5; }
+.franchise-meter { background: #ffffff21; border-radius: 4px; height: 4px; margin-top: 7px; }
+.franchise-meter > div { height: 100%; background: var(--gold); border-radius: inherit; }
+
+/* Leave the heading, close control and bulk actions visible while scrolling films. */
+#collection_modal {
+    width: min(1320px, 94vw);
+    max-width: 100%;
+    max-height: 90dvh;
+    margin: auto;
+    padding: 0;
+    border-radius: 22px;
+    border: 1px solid var(--line);
+    background: var(--well);
+    color: var(--text);
+    overflow: hidden;
+}
+#collection_modal.two-movie-collection { width: min(980px, 94vw); }
+#collection_modal:has(.modal-movie-card:only-child) { width: min(560px, 94vw); }
+.collection-modal-content { position: relative; }
+#collection_info_container {
+    display: flex;
+    flex-direction: column;
+    max-height: calc(90dvh - 2px);
+}
+#collection_modal_close {
+    position: absolute;
+    z-index: 1;
+    display: grid;
+    place-items: center;
+    width: 42px;
+    height: 42px;
+    padding: 12px;
+    border-radius: 50%;
+    background: var(--hover);
+    top: 20px;
+    right: 20px;
+}
+#collection_modal_close svg { width: 100%; height: 100%; fill: var(--soft); }
+.collection-info-header {
+    padding: 24px 80px 18px 26px;
+    border-bottom: 1px solid var(--line);
+}
+.collection-info-header h3 {
+    font: 760 clamp(24px, 2.3vw, 32px)/1.15 var(--font);
+    letter-spacing: -.045em;
+}
+#franchise-summary { color: var(--muted); margin: 5px 0 0; font-size: 14px; }
+#collection_modal .collection-movies {
+    padding: 24px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    min-height: 0;
+    grid-template-columns: repeat(auto-fit, minmax(min(330px, 100%), 1fr));
+    grid-auto-rows: max-content;
+    align-content: start;
+    gap: 16px;
+}
+.modal-movie-card .card_right__details { gap: 14px; }
+.collection-movie-actions, .action-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    margin-top: auto;
+    gap: 8px;
+}
+.collection-movie-actions:empty { display: none; }
+#collection_modal :is(.action-button, .movie-status) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 1 1 auto;
+    padding: 6px 10px;
+    min-height: 38px;
+    border-radius: 8px;
+    text-align: center;
+    font: 680 14px/1.25 var(--font);
+}
+#collection_modal .action-button { background: var(--gold); color: #20180a; }
+#collection_modal .dismiss-button { background: var(--hover); color: var(--text); }
+.status-watched { color: #c1ccff; background: #859eff26; }
+.status-requested, .status-available { color: #8be8bc; background: #77ffc41c; }
+#collection_modal .action-buttons {
+    border-top: 1px solid var(--line);
+    padding: 18px 24px;
+    gap: 12px;
+    justify-content: flex-end;
+    flex-wrap: nowrap;
+}
+#collection_modal .action-buttons > .action-button {
+    flex: 0 1 auto;
+    min-height: 46px;
+    padding-inline: 20px;
+    font-size: 15px;
+}
+#collection_modal .franchise-note:not(:empty) {
+    padding: 0 24px 18px;
+    color: var(--soft);
+    font-size: 14px;
+}
+.request-setup { color: var(--gold); text-decoration: underline; text-underline-offset: 3px; }
+#loading-overlay {
+    display: grid;
+    position: fixed;
+    inset: 0;
+    place-items: center;
+    background: #050608dc;
+    backdrop-filter: blur(8px);
+    z-index: 10;
+}
+#loading-content {
+    width: min(440px, 92vw);
+    padding: 28px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 18px;
+}
+.loading-text { display: flex; justify-content: space-between; gap: 8px; margin: 16px 0 10px; color: var(--soft); font-variant-numeric: tabular-nums; }
+.loading-count { color: var(--gold); font-weight: 650; }
+#loading-bar-container { height: 6px; background: var(--hover); border-radius: 4px; overflow: hidden; }
+#loading-progress { height: 100%; width: 0; background: var(--gold); }
+#loading-bar-container:not([aria-valuenow]) #loading-progress {
+    width: 35%;
+    border-radius: inherit;
+    animation: preparing 1.4s ease-in-out infinite alternate;
+}
+@keyframes preparing { to { transform: translateX(186%); } }
+@media (prefers-reduced-motion: reduce) {
+    #loading-bar-container:not([aria-valuenow]) #loading-progress { animation: none; }
+}
+
+@media (hover: hover) {
+    #collection-grid .collection-card:hover {
+        transform: none;
+        background: #22242b;
+        box-shadow: inset 0 0 0 1px #ffffff32;
+    }
+    #collection-grid .collection-card:hover h2,
+    .movie-title-link:hover, .collection-card .read-more-link:hover { color: var(--gold); }
+    .franchise-filters button[aria-pressed="false"]:hover,
+    .toolbar .clear-search:hover { background: var(--hover); }
+    .toolbar #random-collection-btn:enabled:hover,
+    .filter-shuffle:hover,
+    #collection_modal .action-button:enabled:not(.dismiss-button):hover {
+        background: var(--bright);
+    }
+}
+@media (max-width: 860px) {
+    .toolbar { flex-direction: column; align-items: stretch; margin-bottom: 15px; }
+    .toolbar .search-container { max-width: none; }
+    .franchise-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 14px; }
+    .franchise-tools { gap: 12px; flex-wrap: wrap; }
+    .franchise-filters button { padding: 10px 12px; }
+}
+@media (max-width: 760px) {
+    .franchises { width: calc(100% - 32px); margin-block: 24px 28px; }
+    .franchise-tools { padding-bottom: 14px; margin-bottom: 16px; }
+    #search-collections { font-size: 16px; }
+    #collection_modal, #collection_modal.two-movie-collection, #collection_modal:has(.modal-movie-card:only-child) {
+        width: 100%;
+        max-height: 100dvh;
+        height: auto;
+        border-radius: 0;
+        border: none;
+    }
+    #collection_info_container { max-height: 100dvh; }
+    .collection-info-header { padding: 18px 62px 14px 16px; }
+    #collection_modal_close { top: 14px; right: 12px; }
+    #collection_modal .collection-movies { padding: 16px; gap: 12px; }
+    #collection_modal .action-buttons {
+        padding: 12px 16px max(12px, env(safe-area-inset-bottom));
+    }
+    #collection_modal .franchise-note:not(:empty) { padding: 0 16px 14px; }
+}
+@media (max-width: 560px) {
+    .toolbar { gap: 14px; }
+    .franchise-title { display: block; }
+    #collection-count { font-size: 14px; margin: 5px 0 0; }
+    .toolbar .search-container { gap: 8px; }
+    .toolbar #random-collection-btn { font-size: 0; padding: 0; width: 46px; gap: 0; }
+    .toolbar #random-collection-btn i { font-size: 18px; }
+    .franchise-tools { gap: 5px; }
+    .franchise-filters { display: contents; }
+    .franchise-filters button { font-size: 13px; padding: 9px; }
+    #sort-collections { font-size: 13px; }
+    .collection-card .card_right {
+        padding: 14px 13px;
+        gap: 8px;
+    }
+    .collection-card :is(h2,h4) { font-size: 17px; }
+    .collection-card .card_right__review p {
+        font-size: 13px;
+        -webkit-line-clamp: 3;
+    }
+    #collection_modal .action-buttons > .action-button {
+        font-size: 14px;
+        padding-inline: 10px;
+    }
+}
+@media (max-width: 600px) {
+    .franchise-tools { justify-content: flex-start; gap: 5px; }
+    #sort-collections { margin-left: auto; }
+}
+@media (max-height: 540px), (max-width: 360px) {
+    #collection_info_container { display: block; overflow-y: auto; overscroll-behavior: contain; }
+    #collection_modal .collection-movies { overflow: visible; }
+}

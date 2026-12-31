@@ -3,94 +3,52 @@
 
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    {% if homepage_mode %}
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    {% else %}
+    {% include '_pwa.html' %}
     <meta name="csrf-token" content="{{ csrf_token() }}">
-    <meta name="apple-mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <meta name="orientation" content="portrait">
-    <meta name="screen-orientation" content="portrait">
+    {% endif %}
 
     <title>Movie Roulette</title>
 
-    <link rel="manifest" href="/static/manifest.json">
-    <link rel="icon" href="/static/icons/favicon.ico" sizes="any">
-    <link rel="icon" href="/static/icons/icon-192x192.png" type="image/png" sizes="192x192">
-    <link rel="apple-touch-icon" href="/static/icons/icon-192x192.png">
     {% if not homepage_mode and use_links %}
     <link rel="preload" href="/static/logos/tmdb_logo.svg" as="image" type="image/svg+xml">
     <link rel="preload" href="/static/logos/trakt_logo.svg" as="image" type="image/svg+xml">
     <link rel="preload" href="/static/logos/imdb_logo.svg" as="image" type="image/svg+xml">
     <link rel="preload" href="/static/logos/youtube_logo.svg" as="image" type="image/svg+xml">
     {% endif %}
+    {% if not homepage_mode %}
     <link rel="stylesheet" href="/static/style/style.css">
-    <link rel="stylesheet" href="/static/style/auth.css">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700;800;900&family=Instrument+Serif:ital@0;1&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css" rel="stylesheet">
-    {% if heroui_theme %}
+    <link rel="stylesheet" href="/static/style/auth.css">
+    {% if plex_watch_together %}<link rel="stylesheet" href="/static/style/watch-together.css">{% endif %}
+    {% include '_cinema_head.html' %}
+    {% endif %}
     <link rel="stylesheet" href="/static/style/main-heroui.css">
     <link rel="stylesheet" href="/static/style/heroui-theme.css">
     <link rel="stylesheet" href="/static/style/aceternity-effects.css">
-    {% endif %}
 
-    <script src="https://cdn.jsdelivr.net/npm/ios-pwa-splash@1.0.0/cdn.min.js"></script>
-    <script>iosPWASplash('/static/icons/icon.png', '#222222');</script>
-    <style>
-        #splash-overlay {
-            position: fixed;
-            inset: 0;
-            z-index: 9999;
-            overflow: hidden;
-            background: #222222;
-            transition: opacity 0.5s ease;
-        }
-        #splash-overlay.fade-out {
-            opacity: 0;
-            pointer-events: none;
-        }
-        #splash-icon {
-            position: absolute;
-            top: 50%;
-            left: 50%;
-            transform: translate(-50%, -50%);
-            width: clamp(120px, 30vmin, 200px);
-            height: clamp(120px, 30vmin, 200px);
-            border-radius: 22%;
-        }
-    </style>
+    {% if homepage_mode %}
+    <link rel="stylesheet" href="/static/style/homepage.css">
+    <script type="module" src="/static/js/homepage.js"></script>
+    {% else %}
+    <link rel="stylesheet" href="/static/style/duo.css">
+    {% endif %}
 </head>
 
-<body{% if homepage_mode and heroui_theme %} class="homepage-mode heroui-main"{% elif homepage_mode %} class="homepage-mode"{% elif heroui_theme %} class="heroui-main"{% endif %}>
+<body class="heroui-main{% if homepage_mode %} homepage-mode{% endif %}">
+{% if not homepage_mode %}
 <script>
     if (window !== window.parent) {
         document.body.classList.add('in-iframe');
     }
 </script>
-<div id="splash-overlay">
-    <img id="splash-icon" src="/static/icons/icon-512x512.png" alt="">
-</div>
-<script>
-(function() {
-    var isStandalone = window.matchMedia('(display-mode: standalone)').matches ||
-                       window.navigator.standalone === true;
-    if (sessionStorage.getItem('splashShown') || !isStandalone) {
-        document.getElementById('splash-overlay').remove();
-        return;
-    }
-    var overlay = document.getElementById('splash-overlay');
-    function dismiss() {
-        if (overlay._dismissed) return;
-        overlay._dismissed = true;
-        sessionStorage.setItem('splashShown', '1');
-        overlay.classList.add('fade-out');
-        setTimeout(function() { overlay.remove(); }, 500);
-    }
-    setTimeout(dismiss, 1500);
-})();
-</script>
+{% include '_splash.html' %}
 
-{% if heroui_theme %}
+{% endif %}
 <div class="aurora-container">
     <div class="aurora-el aurora-1"></div>
     <div class="aurora-el aurora-2"></div>
@@ -98,13 +56,15 @@
 </div>
 <div class="bg-grid-dots"></div>
 <div id="spotlight-mask"></div>
-{% endif %}
 
+    {% if not homepage_mode %}
     <div id="movie-logo-container">
         <img id="movie-logo-img" src="" alt="Movie Title Logo" style="display: none;">
     </div>
+    {% endif %}
 
     <main>
+        {% if not homepage_mode %}
         <div id="loading-overlay" class="hidden">
             <div id="loading-content" class="custom-loading">
                 <h2>Building Movie Library Cache</h2>
@@ -115,6 +75,7 @@
             </div>
         </div>
 
+        {% endif %}
         <section id="section">
             {% if not homepage_mode and use_filter %}
             <div class="filter-container">
@@ -146,6 +107,9 @@
     		    <span class="badge">0</span>
                 </button>
                 <div id="filterDropdown" class="filter-dropdown">
+                    {% if plex_watch_together %}
+                    <fieldset id="together" class="together"><legend>Who’s watching with you?</legend></fieldset>
+                    {% endif %}
                     <div class="filter-option">
                         <label for="genreSelect">Genre:</label>
                         <select id="genreSelect" multiple></select>
@@ -166,21 +130,6 @@
             		    <option value="watched">Watched Movies</option>
         		</select>
     		    </div>
-    		    {% if plex_watch_together %}
-    		    <div id="sharedWatchlistFilter" class="filter-option">
-    		        <label for="sharedPartnerSelect">Watch with:</label>
-    		        <select id="sharedPartnerSelect">
-    		            <option value="">off</option>
-    		        </select>
-    		    </div>
-    		    <div id="watchModeFilter" class="filter-option watch-mode-filter" style="display:none">
-    		        <label>Mode</label>
-    		        <div class="watch-mode-pills">
-    		            <button class="watch-mode-pill active" data-mode="watchlist">Watchlist</button>
-    		            <button class="watch-mode-pill" data-mode="library">Library</button>
-    		        </div>
-    		    </div>
-    		    {% endif %}
     		    <div class="filter-actions">
     		        <button id="applyFilter">Apply Filter</button>
     		        <button id="clearFilter">Clear Filter</button>
@@ -189,6 +138,7 @@
             </div>
             {% endif %}
 
+            {% if not homepage_mode %}
 	    <div id="search_modal" class="hidden">
     		<div class="search-modal-content">
         	    <div class="search-input-container">
@@ -199,13 +149,13 @@
 	    </div>
 
             <button id="btn_get_movie" class="button large-button initially-hidden{% if load_movie_on_start %} hidden{% endif %}">Get Random Movie</button>
-            <div id="movieContent"{% if not load_movie_on_start %} class="hidden"{% endif %}>
+            {% endif %}
+            <div id="movieContent"{% if homepage_mode or not load_movie_on_start %} class="hidden"{% endif %}>
 
-                {% if heroui_theme %}
                 <div class="movie-hero-card">
                     <div class="poster-col">
                         <div class="movie_poster">
-                            <img src="" alt="" id="poster_img">
+                            <img alt="" id="poster_img">
                         </div>
                         {% if not homepage_mode %}
                         <div class="button_container{% if not load_movie_on_start %} hidden{% endif %}">
@@ -235,8 +185,9 @@
                         {% endif %}
                     </div>
                     <div class="info-col movie_details">
-                        <p id="title"></p>
+                        <h1 id="title"></h1>
                         <p id="year_duration"></p>
+                        {% if plex_watch_together and not homepage_mode %}<p id="withPeople" hidden></p>{% endif %}
                         <p id="directors"></p>
                         <p id="writers"></p>
                         <p id="actors"></p>
@@ -252,57 +203,8 @@
                         {% endif %}
                     </div>
                 </div>
-                {% else %}
-                <div class="movie_poster">
-                    <img src="" alt="" id="poster_img">
-                </div>
-                <div class="movie_details">
-                    <p id="title"></p>
-                    <p id="year_duration"></p>
-                    <p id="directors"></p>
-                    <p id="writers"></p>
-                    <p id="actors"></p>
-                    <p id="genres"></p>
-                    <p id="description"></p>
-                    {% if not homepage_mode and use_links %}
-                    <div class="logo-container">
-                        <a href="#" id="tmdb_link" target="_blank"><img src="/static/logos/tmdb_logo.svg" alt="TMDb Logo" class="logo"></a>
-                        <a href="#" id="tracking_link" target="_blank"><img src="/static/logos/trakt_logo.svg" alt="Tracking provider" class="logo"></a>
-                        <a href="#" id="imdb_link" target="_blank"><img src="/static/logos/imdb_logo.svg" alt="IMDb Logo" class="logo"></a>
-                        <a href="#" id="trailer_link"><img src="/static/logos/youtube_logo.svg" alt="YouTube Logo" class="logo"></a>
-                    </div>
-                    {% endif %}
-                </div>
 
                 {% if not homepage_mode %}
-                <div class="button_container{% if not load_movie_on_start %} hidden{% endif %}">
-                    {% if use_watch_button %}
-                    <button id="btn_watch" class="button">WATCH</button>
-                    {% endif %}
-
-                    {% if use_next_button %}
-                    <button id="btn_next_movie" class="button">
-                        <svg width="24" height="24" viewBox="0 0 24 24">
-                            <path d="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z" fill="currentColor"/>
-                        </svg>
-                    </button>
-                    {% endif %}
-                    <button id="btn_watch_together" class="button hidden">Watch Together</button>
-                    <button id="btn_power" class="button" style="display:none">
-                        <svg width="24" height="24" viewBox="0 0 24 24">
-                            <path d="M13 3h-2v10h2V3zm4.83 2.17l-1.42 1.42C17.99 7.86 19 9.81 19 12c0 3.87-3.13 7-7 7s-7-3.13-7-7c0-2.19 1.01-4.14 2.58-5.42L6.17 5.17C4.23 6.82 3 9.26 3 12c0 4.97 4.03 9 9 9s9-4.03 9-9c0-2.74-1.23-5.18-3.17-6.83z" fill="currentColor"/>
-                        </svg>
-                    </button>
-                    <button id="switch_service" class="button">
-                        <span class="service-name"></span>
-                        <svg class="switch-icon" width="24" height="24" viewBox="0 0 24 24">
-                            <path d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"/>
-                        </svg>
-                    </button>
-                </div>
-                {% endif %}
-                {% endif %}
-
                 <div id="movies_overlay" class="hidden">
                     <div id="movies_overlay_content">
                         <div id="overlay_title">Movies by Person</div>
@@ -314,13 +216,15 @@
                     <div id="movie_data_overlay_content"></div>
                 </div>
 
+                {% endif %}
                 <div id="img_background"></div>
             </div>
 
-            <div id="messageContainer" class="hidden">
-                <!-- This will be populated by JavaScript when needed -->
+            <div id="messageContainer" role="status"{% if not homepage_mode %} class="hidden"{% endif %}>
+                {% if homepage_mode %}Finding a movie…{% endif %}
             </div>
 
+            {% if not homepage_mode %}
             <div id="now_watching_card" class="now-watching-card hidden">
             <div class="nw-header">
                 <span class="nw-dot"></span>
@@ -349,8 +253,10 @@
                 </div>
             </div>
         </div>
+            {% endif %}
         </section>
 
+        {% if not homepage_mode %}
         <div id="client_prompt" class="hidden" onclick="closeClientPrompt()">
             <div id="container_list_of_clients" onclick="event.stopPropagation()">
                 <div id="list_of_clients"></div>
@@ -391,78 +297,14 @@
             </div>
         </div>
 
-	<div id="change-password-modal" class="hidden">
-    	    <div class="change-password-content">
-        	<button id="change-password-close" class="close-button" onclick="closeChangePasswordModal()" aria-label="Close change password modal">
-            	    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
-                	<path d="M24 20.188l-8.315-8.209 8.2-8.282-3.697-3.697-8.212 8.318-8.31-8.203-3.666 3.666 8.312 8.203-8.204 8.278 3.684 3.684 8.215-8.316 8.311 8.202z" />
-            	    </svg>
-        	</button>
-        	<div class="change-password-form">
-            	    <h3>Change Password</h3>
-            	    <div id="password-error" class="error-message" style="display: none;"></div>
-
-            	    <div class="form-group">
-                	<label for="current-password">Current Password</label>
-                	<input type="password" id="current-password" required>
-            	    </div>
-
-            	    <div class="form-group">
-                	<label for="new-password">New Password</label>
-                	<input type="password" id="new-password" required minlength="8">
-            	    </div>
-
-            	    <div class="form-group">
-                	<label for="confirm-password">Confirm New Password</label>
-                	<input type="password" id="confirm-password" required minlength="8">
-            	    </div>
-
-            	    <div class="password-actions">
-                	<button type="button" onclick="closeChangePasswordModal()">Cancel</button>
-                	<button type="button" onclick="submitChangePassword()">Update Password</button>
-            	    </div>
-        	</div>
-    	    </div>
-	</div>
-
+	{% include '_password.html' %}
+        {% endif %}
     </main>
 
-    <nav class="main-nav">
-    	<div class="nav-links">
-            <div class="nav-link media-menu">
-                <span class="media-menu-trigger">Movies</span>
-                <div class="media-dropdown">
-                    <a href="/collections" class="dropdown-item">Collections</a>
-                </div>
-            </div>
-            <a href="/poster" class="nav-link" target="_blank">Movie Poster</a>
+    {% if not homepage_mode %}
+    {% include '_modern_nav.html' %}
 
-            {% if auth_enabled %}
-            <div class="nav-link user-menu">
-            	<span class="user-menu-trigger">
-                    <i class="fa-solid fa-user-circle"></i>
-                    <span class="user-name">{{ session.username }}</span>
-            	</span>
-            	<div class="user-dropdown">
-                    {% if not settings_disabled %}
-                    <a href="/settings" class="dropdown-item">
-                    	<i class="fa-solid fa-cog"></i> Settings
-                    </a>
-                    {% endif %}
-                    <a href="/logout" class="dropdown-item">
-                    	<i class="fa-solid fa-sign-out-alt"></i> Logout
-                    </a>
-            	</div>
-            </div>
-            {% else %}
-            {% if not settings_disabled %}
-            <a href="/settings" class="nav-link">Settings</a>
-            {% endif %}
-            {% endif %}
-    	</div>
-    </nav>
-
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.0.1/socket.io.js"></script>
+    <script src="/static/vendor/socket.io/socket.io.min.js"></script>
     <script src="/static/js/script.js"></script>
     <script>
         var HOMEPAGE_MODE = {{ homepage_mode | tojson }};
@@ -475,20 +317,10 @@
         var LOAD_MOVIE_ON_START = {{ load_movie_on_start | tojson }};
         var PLEX_WATCH_TOGETHER = {{ plex_watch_together | tojson }};
     </script>
-    <script>
-        if ('serviceWorker' in navigator) {
-            window.addEventListener('load', () => {
-                navigator.serviceWorker.register('/static/js/service-worker.js').then((registration) => {
-                    console.log('ServiceWorker registration successful with scope: ', registration.scope);
-                }, (error) => {
-                    console.log('ServiceWorker registration failed: ', error);
-                });
-            });
-        }
-    </script>
     <script src="/static/js/auth.js"></script>
     <script src="/static/js/now-watching-share.js"></script>
-    {% if heroui_theme %}<script src="/static/js/main-heroui.js"></script>{% endif %}
+    <script src="/static/js/main-heroui.js"></script>
+    {% endif %}
 </body>
 
 </html>

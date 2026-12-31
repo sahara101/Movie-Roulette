@@ -39,12 +39,23 @@ from webauthn.helpers.exceptions import WebAuthnException
 
 from .db import AuthDB
 from utils.settings import settings
+from utils.settings.config import DEFAULT_SETTINGS
 from utils.jellyfin_service import client_auth_header
 
 logger = logging.getLogger(__name__)
 
 class AuthManager:
     """Manager for authentication operations"""
+
+    # Each viewer chooses these. The environment variable locks one for everyone.
+    USER_PREFERENCES = {
+        'show_now_watching_card': ('SHOW_NOW_WATCHING_CARD', 'the Now Watching card'),
+        'show_pick_wheel': ('SHOW_PICK_WHEEL', 'the poster wheel'),
+        'pick_wheel_sound': ('PICK_WHEEL_SOUND', 'the wheel sound'),
+        'load_movie_on_start': ('LOAD_MOVIE_ON_START', 'the movie on page start'),
+        'enable_movie_logos': ('ENABLE_MOVIE_LOGOS', 'the movie title logos'),
+        'mobile_truncation': ('ENABLE_MOBILE_TRUNCATION', 'the mobile description truncation'),
+    }
 
     def __init__(self):
         self.db = AuthDB()
@@ -110,6 +121,19 @@ class AuthManager:
 
         return self.db.verify_session(token)
 
+    def locked_by_environment(self, key):
+        return bool(os.getenv(self.USER_PREFERENCES[key][0], '').strip())
+
+    def preferences(self, username):
+        """Return the display choices in effect for a user, on every page and in Settings."""
+        features = {**DEFAULT_SETTINGS['features'], **settings.get('features', {})}
+        result = {key: features[key] for key in self.USER_PREFERENCES}
+        if self.auth_enabled:
+            for key, default in result.items():
+                if not self.locked_by_environment(key):
+                    result[key] = self.db.get_user_preference(username, key, default=default)
+        return result
+
     def require_auth(self, f):
         """Decorator to require authentication for a route"""
         @wraps(f)
@@ -150,7 +174,9 @@ class AuthManager:
                 'internal_username': internal_username,
                 'display_username': display_username,
                 'is_admin': user_data['is_admin'],
-                'service_type': user_data.get('service_type', 'local')
+                'service_type': user_data.get('service_type', 'local'),
+                'user_type': user_data.get('user_type', 'local'),
+                'plex_user_id': user_data.get('plex_user_id'),
             }
             logger.debug(f"Set request context user: {request_context.user}")
 

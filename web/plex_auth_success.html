@@ -3,15 +3,13 @@
 <head>
     <title>Authentication Successful</title>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    {% include '_pwa.html' %}
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700;800;900&family=Instrument+Serif:ital@0;1&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css" rel="stylesheet">
-    {% if heroui_theme %}
     <link rel="stylesheet" href="/static/style/heroui-theme.css">
     <link rel="stylesheet" href="/static/style/aceternity-effects.css">
-    {% endif %}
     <style>
         body {
             font-family: 'Montserrat', sans-serif;
@@ -39,11 +37,12 @@
             margin-bottom: 20px;
         }
     </style>
+    <link rel="stylesheet" href="/static/style/duo.css">
 </head>
-<body{% if heroui_theme %} class="heroui-theme"{% endif %}>
-    <div class="success-container{% if heroui_theme %} login-card{% endif %}">
+<body class="heroui-theme">
+    <div class="success-container login-card">
         <div class="icon">
-            {% if heroui_theme %}<i class="fa-solid fa-circle-check"></i>{% else %}✓{% endif %}
+            <i class="fa-solid fa-circle-check" aria-hidden="true"></i>
         </div>
         <h1>Authentication Successful</h1>
         <p>You've successfully authenticated with Plex. This window will close automatically.</p>
@@ -53,6 +52,6 @@
             window.close();
         }, 2000);
     </script>
-    {% if heroui_theme %}<script src="/static/js/theme-effects.js"></script>{% endif %}
+    <script src="/static/js/theme-effects.js"></script>
 </body>
 </html>

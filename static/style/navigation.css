@@ -1,0 +1,149 @@
+@font-face {
+    font-family: "DM Sans";
+    font-style: normal;
+    font-weight: 100 1000;
+    font-display: swap;
+    src: url(/static/vendor/dm-sans/dm-sans-latin-ext-wght-normal.woff2) format("woff2");
+    unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;
+}
+@font-face {
+    font-family: "DM Sans";
+    font-style: normal;
+    font-weight: 100 1000;
+    font-display: swap;
+    src: url(/static/vendor/dm-sans/dm-sans-latin-wght-normal.woff2) format("woff2");
+    unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+:root {
+    color-scheme: dark;
+    --ink: #0e0f12;
+    --panel: #1a1b20;
+    --well: #111216;
+    --gold: #ffbf47;
+    --bright: #ffd17a;
+    --text: #faf9f7;
+    --soft: #d3d4d8;
+    --muted: #a4a6b0;
+    --line: rgb(255 255 255 / 13%);
+    --hover: rgb(255 255 255 / 9%);
+    --font: "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --gutter: clamp(24px, 5.3vw, 110px);
+    --ease: cubic-bezier(.22, .61, .36, 1);
+}
+/* Shared Cinema navigation. It uses its own names so the original skins stay available. */
+.mr-top {
+    font: 520 15px/1.35 var(--font); position: relative; z-index: 20; box-sizing: border-box;
+    background: rgb(12 13 16 / 85%); color: var(--text); border-bottom: 1px solid #ffffff15;
+    padding: env(safe-area-inset-top) 0 0; width: 100%; margin: 0;
+}
+.mr-top *, .mr-top *::before, .mr-top *::after { box-sizing: border-box; }
+.mr-top [hidden], body.cinema-mode > .main-nav { display: none !important; }
+.mr-top .mr-extra:not([popover]) { display: contents; }
+.mr-top .mr-side-icon { display: none; }
+.mr-top .mr-inner { width: min(1512px, 100% - var(--gutter) * 2); margin: 0 auto; display: flex; align-items: center; gap: clamp(24px, 3.8vw, 78px); min-height: 76px; }
+.mr-top a, .mr-top button { background: none; text-decoration: none; color: var(--soft); border: 0; cursor: pointer; margin: 0; padding: 0; border-radius: 0; box-shadow: none; letter-spacing: normal; font-family: var(--font); text-transform: none; }
+.mr-top a.brand { display: inline-flex; gap: 10px; align-items: center; white-space: nowrap; font: 800 21px/1 var(--font); letter-spacing: -.055em; color: var(--text); }
+.mr-top .brand strong { color: var(--gold); font-weight: inherit; }
+.mr-top .brand img { width: 34px; height: 34px; flex: none; }
+.mr-top .mr-links { display: flex; align-self: stretch; position: static; transform: none; justify-content: start; width: auto; margin: 0; padding: 0; gap: clamp(18px, 2vw, 40px); background: transparent; }
+.mr-links a, .mr-return { display: inline-flex; align-items: center; position: relative; gap: 7px; font-size: 15px; font-weight: 630; }
+.mr-links a > i:not(.mr-external), .mr-top .mr-icon.mr-filter { display: none; }
+.mr-links a .mr-external { font-size: 10px; opacity: .8; }
+.mr-top .mr-links [aria-current] { color: var(--gold); }
+.mr-links [aria-current]::after { content: ''; height: 2px; position: absolute; inset: auto 0 -1px; background: var(--gold); }
+.mr-top .mr-tools { margin-left: auto; display: flex; align-items: center; gap: 7px; }
+.mr-top .mr-search, .mr-top .mr-icon { font-size: 18px; display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 50%; flex: none; }
+.mr-top .mr-search { background: #ffffff0d; color: var(--muted); justify-content: space-between; gap: 10px; padding: 0 11px 0 14px; width: auto; border-radius: 10px; border: 1px solid var(--line); font-size: 14px; margin-right: 7px; }
+.mr-top .mr-search kbd { color: var(--muted); margin-left: 18px; }
+.mr-top .user-menu { position: relative; margin: 0; padding: 0; }
+.mr-top .user-menu-trigger { font-size: 20px; color: var(--gold); }
+.mr-top .user-name { position: absolute; clip-path: inset(50%); height: 1px; width: 1px; white-space: nowrap; }
+.mr-top .user-dropdown {
+    position: absolute; top: calc(100% + 10px); right: 0; left: auto; min-width: 220px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 15px; padding: 6px;
+    box-shadow: 0 16px 70px #0009; display: none;
+}
+.mr-top .signed-in { margin: 0 0 5px; padding: 9px 12px 11px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+.mr-top .account-name { display: block; max-width: 220px; overflow-wrap: anywhere; color: var(--text); font-size: 15px; font-weight: 650; }
+.mr-top .user-menu.active .user-dropdown { display: block; opacity: 1; visibility: visible; transform: none; }
+.mr-top .user-dropdown .dropdown-item { display: flex; gap: 12px; align-items: center; border-radius: 9px; color: var(--text); font-size: 14px; padding: 12px; }
+.mr-top :is(a,button):focus-visible { outline: 3px solid var(--gold); outline-offset: 3px; }
+@media (hover: hover) {
+    .mr-top .mr-links a:hover, .mr-top .mr-return:hover { color: var(--bright); }
+    .mr-top :is(.mr-search,.mr-icon,.dropdown-item):hover { background-color: var(--hover); color: var(--text); }
+    /* Keep the menu open while the pointer crosses the gap below the icon. */
+    .mr-top .user-menu:hover::after { content: ""; position: absolute; top: 100%; right: 0; width: 220px; height: 11px; }
+}
+@media (min-width: 768px) {
+    /* The side bar and phones have no room beside the icon, so the menu shows the name there. */
+    html:not([data-side-nav]) .mr-top :is(.mr-tools, .user-menu) { min-width: 0; }
+    html:not([data-side-nav]) .mr-top .user-menu-trigger { flex: 0 1 auto; gap: 8px; width: auto; min-width: 40px; padding: 0 12px 0 10px; border-radius: 20px; }
+    html:not([data-side-nav]) .mr-top .user-name { position: static; clip-path: none; width: auto; max-width: 160px; height: auto; overflow: hidden; text-overflow: ellipsis; color: var(--soft); font-size: 14px; font-weight: 600; }
+    html:not([data-side-nav]) .mr-top .signed-in { display: none; }
+}
+@media (max-width: 1220px) {
+    .mr-top .mr-search { color: var(--soft); width: 40px; font-size: 18px; padding: 0; background: transparent; border: none; margin: 0; justify-content: center; border-radius: 50%; }
+    .mr-top .mr-search span, .mr-top .mr-search kbd { display: none; }
+}
+@media (max-width: 1080px) {
+    .mr-top .mr-inner { gap: 21px; }
+    .mr-top .mr-links { gap: 15px; }
+    .mr-links a { font-size: 14px; }
+    .mr-top .mr-tools { gap: 1px; }
+    .mr-top .mr-return { display: none; }
+}
+@media (max-width: 960px) {
+    .mr-top { min-height: 62px; }
+    .mr-top .mr-inner { min-height: 62px; gap: 7px; }
+    .mr-top .mr-links {
+        position: fixed; inset: auto 0 0; width: 100%; z-index: 10; gap: 0;
+        padding: 0 3px env(safe-area-inset-bottom); background: #101115fa;
+        border-top: 1px solid #ffffff24; justify-content: stretch;
+    }
+    .mr-top .mr-links a { display: flex; flex-direction: column; justify-content: center; gap: 5px; height: 64px; flex: 1; min-width: 0; font-size: clamp(10px, 2.8vw, 12px); letter-spacing: -.02em; }
+    .mr-top .mr-links i:not(.mr-external) { display: inline; font-size: 18px; }
+    .mr-top .mr-links .mr-external, .mr-top .mr-links a::after { display: none; }
+    body:has(.mr-top .mr-links) { padding-bottom: calc(66px + env(safe-area-inset-bottom)); }
+    .mr-top .mr-icon.mr-filter { display: inline-flex; }
+}
+@media (max-width: 560px) {
+    .mr-top a.brand { font-size: 18px; gap: 7px; }
+    .mr-top .brand img { width: 28px; height: 28px; }
+    .mr-top .mr-icon, .mr-top .mr-search { font-size: 17px; width: 38px; }
+}
+@media (max-width: 402px) {
+    .mr-top .mr-inner { width: calc(100% - 28px); }
+    .mr-top .mr-icon, .mr-top .mr-search { width: 36px; }
+}
+@media (max-width: 370px) {
+    .mr-top a.brand { font-size: 16px; }
+    .mr-top .brand img { width: 24px; height: 24px; }
+    .mr-top .mr-icon, .mr-top .mr-search { width: 32px; }
+}
+@media (max-width: 354px) {
+    .mr-top:has(#btn_power:not([hidden])) .brand span { display: none; }
+}
+
+.mr-top .hidden { display: none !important; }
+
+.cinema-mode :is(#change-password-modal, #managed-user-change-password-modal-dynamic) {
+    padding: 18px; box-sizing: border-box; backdrop-filter: blur(7px); z-index: 9999;
+}
+.cinema-mode :is(#change-password-modal, #managed-user-change-password-modal-dynamic) .change-password-content {
+    box-sizing: border-box; width: min(440px, 100%); background: var(--panel); color: var(--text);
+    font: 500 15px/1.5 var(--font); padding: 28px; border-radius: 20px; border: 1px solid var(--line);
+    max-height: 100%; overflow-y: auto;
+}
+.cinema-mode :is(#change-password-modal, #managed-user-change-password-modal-dynamic) input {
+    width: 100%; border: 1px solid var(--line); background: var(--well); border-radius: 9px;
+    box-sizing: border-box; padding: 10px 12px; color: var(--text); font-size: 16px;
+}
+.cinema-mode :is(#change-password-modal, #managed-user-change-password-modal-dynamic) .password-actions {
+    display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end;
+}
+.cinema-mode :is(#change-password-modal, #managed-user-change-password-modal-dynamic) .password-actions button {
+    background: var(--hover); border: none; padding: 11px 16px; border-radius: 10px; font-size: 14px; cursor: pointer;
+}
+.cinema-mode :is(#change-password-modal, #managed-user-change-password-modal-dynamic) .password-actions button:last-child {
+    color: #141414; background: var(--gold); font-weight: 720;
+}

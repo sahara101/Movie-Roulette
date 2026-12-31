@@ -9,6 +9,7 @@ import uuid
 from threading import Thread, Lock
 from datetime import datetime, timedelta
 from .settings import settings
+from .json_store import write_cache
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -251,7 +252,7 @@ def authenticate_with_emby_connect(username, password):
         return False, f"An unexpected error occurred during Emby Connect process: {e}"
 
 class EmbyService:
-    def __init__(self, url=None, api_key=None, user_id=None, update_interval=600):
+    def __init__(self, url=None, api_key=None, user_id=None, update_interval=600, *, start_updater=True):
         emby_settings = settings.get('emby', {})
         self.server_url = url or emby_settings.get('url') or os.getenv('EMBY_URL')
         self.api_key = api_key or emby_settings.get('api_key') or os.getenv('EMBY_API_KEY')
@@ -270,9 +271,14 @@ class EmbyService:
         self.is_updating = False
         self._cache_lock = threading.Lock()
         self.running = False
-        self._start_cache_updater()
+        self._updater_stop = threading.Event()
+        self._publish_lock = threading.Lock()
 
         self.playback_start_times = {}
+        # Temporary clients serve a single viewer. Only the configured instance
+        # should refresh the shared movie index.
+        if start_updater:
+            self._start_cache_updater()
 
     def _update_headers(self):
         """Update request headers with current API key"""
@@ -344,13 +350,17 @@ class EmbyService:
 
     def _start_cache_updater(self):
         """Start the cache updater thread"""
+        if self.running or self._updater_stop.is_set():
+            return
         self.running = True
         Thread(target=self._update_loop, daemon=True).start()
         logger.info("Emby cache updater thread started")
 
     def stop_cache_updater(self):
-        """Stop the cache updater thread"""
-        self.running = False
+        """Retire the client without waiting for a slow network response."""
+        with self._publish_lock:
+            self.running = False
+            self._updater_stop.set()
 
     def _update_loop(self):
         """Background thread that periodically updates the cache"""
@@ -363,10 +373,10 @@ class EmbyService:
                         self.cache_all_emby_movies()
                         self.last_cache_update = current_time
                         logger.info("Emby cache update completed")
-                time.sleep(60)  
+                self._updater_stop.wait(60)
             except Exception as e:
                 logger.error(f"Error in Emby cache update loop: {e}")
-                time.sleep(5)  
+                self._updater_stop.wait(5)
 
     def cache_all_emby_movies(self):
         """Cache all movies for Emby badge checking"""
@@ -386,7 +396,7 @@ class EmbyService:
                 'Recursive': 'true',
                 'Fields': 'ProviderIds'
             }
-            response = requests.get(movies_url, headers=self.headers, params=params)
+            response = requests.get(movies_url, headers=self.headers, params=params, timeout=(3.05, 45))
             response.raise_for_status()
             movies = response.json().get('Items', [])
 
@@ -400,10 +410,10 @@ class EmbyService:
                     "year": movie.get('ProductionYear', '')
                 })
 
-            temp_path = f"{self.cache_path}.tmp"
-            with open(temp_path, 'w') as f:
-                json.dump(all_movies, f)
-            os.replace(temp_path, self.cache_path)
+            with self._publish_lock:
+                if self._updater_stop.is_set():
+                    return
+                write_cache(self.cache_path, all_movies)
 
             logger.info(f"Cached {len(all_movies)} total Emby movies")
 
@@ -576,6 +586,7 @@ class EmbyService:
 
         return {
             "id": movie.get('Id', ''),
+            "watched": bool((movie.get("UserData") or {}).get("Played", False)),
             "emby_internal_id": str(movie['InternalId']) if movie.get('InternalId') else '',
             "title": movie.get('Name', ''),
             "year": movie.get('ProductionYear', ''),
@@ -676,31 +687,32 @@ class EmbyService:
             logger.error(f"Error in get_all_movies: {str(e)}")
             return []
 
-    def get_playback_info(self, item_id):
+    def get_playback_info(self, item_id, username=None):
         try:
             sessions_url = f"{self.server_url}/Sessions"
-            response = requests.get(sessions_url, headers=self.headers)
+            response = requests.get(sessions_url, headers=self.headers, timeout=(3.05, 8))
             response.raise_for_status()
             sessions = response.json()
 
             for session in sessions:
-                if session.get('NowPlayingItem', {}).get('Id') == item_id:
-                    playstate = session.get('PlayState', {})
-                    position_ticks = playstate.get('PositionTicks', 0)
+                if username and session.get('UserName') != username:
+                    continue
+                item = session.get('NowPlayingItem') or {}
+                if item.get('Id') == item_id:
+                    playstate = session.get('PlayState') or {}
+                    position_ticks = playstate.get('PositionTicks') or 0
                     is_paused = playstate.get('IsPaused', False)
 
                     position_seconds = position_ticks / 10_000_000
-                    total_duration = session['NowPlayingItem']['RunTimeTicks'] / 10_000_000
+                    total_duration = (item.get('RunTimeTicks') or 0) / 10_000_000
 
                     if item_id not in self.playback_start_times:
                         self.playback_start_times[item_id] = datetime.now()
 
-                    is_stopped = session.get('PlayState', {}).get('PlayMethod') is None
-
                     return {
-                        'is_playing': not is_paused and not is_stopped,
+                        'is_playing': not is_paused,
                         'IsPaused': is_paused,
-                        'IsStopped': is_stopped,
+                        'IsStopped': False,
                         'position': position_seconds,
                         'start_time': self.playback_start_times[item_id].isoformat(),
                         'duration': total_duration

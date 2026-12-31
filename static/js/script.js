@@ -13,6 +13,11 @@ let plexFilterMode = 'all';
 let trackingProvider = 'none';
 let trackingProviderLabel = 'Tracker';
 const TRACKING_FRONTEND_SYNC_MIN_INTERVAL = 30 * 1000;
+const TRACKING_LOGOS = {
+    simkl: 'https://us.simkl.in/img_favicon/v2/favicon-192x192.png',
+    watchlo: '/static/logos/watchlo_logo.png'
+};
+const trackingLogo = provider => TRACKING_LOGOS[provider] || '/static/logos/trakt_logo.svg';
 
 let currentFilters = {
     genres: [],
@@ -25,15 +30,15 @@ let currentService = 'plex';
 let currentMovie = null;
 let sessionKey = (crypto.randomUUID ? crypto.randomUUID() : ([1e7]+-1e3+-4e3+-8e3+-1e11).replace(/[018]/g, c => (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16)));
 let availableServices = [];
-let socket = io({
+let socket = window.io?.({
     transports: ['polling'],
     reconnectionAttempts: 5,
-});
+}) || {on() {}, once() {}};
 
 let cacheInitialized = false;
 let initialMovieLoaded = false;
-let watchPartners = {};
-let currentWatchMode = 'watchlist';
+let together = null;
+let latestCount = null;
 
 let _bodyScrollLockDepth = 0;
 
@@ -62,7 +67,7 @@ function lockBodyScroll() {
 }
 
 function unlockBodyScroll() {
-    if (window.innerWidth > 768) return;
+    // A dialog opened on the cover can close on the wider inner display.
     if (_bodyScrollLockDepth === 0) return;
     if (--_bodyScrollLockDepth === 0) {
         document.documentElement.style.minHeight = '';
@@ -81,52 +86,14 @@ window.closePersonDetailsOverlay = closePersonDetailsOverlay;
 window.openMovieDataOverlay = openMovieDataOverlay;
 
 document.addEventListener('DOMContentLoaded', async function() {
-    if (window.PLEX_WATCH_TOGETHER) {
-        fetch('/api/plex/watch_partners')
-            .then(r => r.ok ? r.json() : { partners: [] })
-            .then(data => {
-                const sel = document.getElementById('sharedPartnerSelect');
-                if (!sel) return;
-                watchPartners = {};
-                (data.partners || []).forEach(p => {
-                    watchPartners[p.display_name] = p;
-                    const opt = document.createElement('option');
-                    opt.value = p.display_name;
-                    opt.textContent = p.display_name;
-                    sel.appendChild(opt);
-                });
-
-                document.querySelectorAll('.watch-mode-pill').forEach(btn => {
-                    btn.addEventListener('click', () => {
-                        currentWatchMode = btn.dataset.mode;
-                        document.querySelectorAll('.watch-mode-pill').forEach(b => b.classList.toggle('active', b.dataset.mode === currentWatchMode));
-                        updateFilteredMovieCount();
-                    });
-                });
-
-                sel.addEventListener('change', () => {
-                    const partner = watchPartners[sel.value];
-                    const pill = document.getElementById('watchModeFilter');
-                    if (pill) {
-                        const hasBoth = partner && partner.modes.length > 1;
-                        pill.style.display = hasBoth ? '' : 'none';
-                        if (!hasBoth && partner) currentWatchMode = partner.modes[0];
-                        if (!partner) currentWatchMode = 'watchlist';
-                    }
-                    const params = getActivePartnerParams();
-                    if (params) {
-                        fetch(`/api/shared_watchlist_movie?count_only=true&watch_status=all&partner_username=${encodeURIComponent(params.partner_username)}&partner_mode=${params.partner_mode}`).catch(() => {});
-                    }
-                    updateFilteredMovieCount();
-                });
-            })
-            .catch(() => {});
-    }
-
+    // Collections shares the detail dialogs but has its own startup and filters.
+    if (document.getElementById('collection-grid')) return;
+    setupWatchTogether();
     await getAvailableServices();
     await getCurrentService();
     const isMobile = window.matchMedia('(max-width: 767px)').matches;
-    const shouldLoadOnStart = window.LOAD_MOVIE_ON_START || isMobile;
+    const libraryPick = /[?&](id|spin)=/.test(location.search);
+    const shouldLoadOnStart = libraryPick || window.LOAD_MOVIE_ON_START || isMobile;
     console.log(`Initial check: LOAD_MOVIE_ON_START=${window.LOAD_MOVIE_ON_START}, isMobile=${isMobile}, shouldLoadOnStart=${shouldLoadOnStart}`);
 
     const filterContainer = document.querySelector('.filter-container');
@@ -138,7 +105,7 @@ document.addEventListener('DOMContentLoaded', async function() {
         document.querySelector('.button_container')?.classList.add('hidden');
 
         try {
-            await loadRandomMovie();
+            if (!libraryPick || !await loadLibraryPick()) await loadRandomMovie();
             console.log("Movie loaded successfully. Showing movie content and buttons.");
             document.getElementById('movieContent')?.classList.remove('hidden');
             document.querySelector('.button_container')?.classList.remove('hidden');
@@ -240,6 +207,7 @@ function hideLoadingOverlay() {
 }
 
 socket.on('loading_progress', function(data) {
+    if (document.getElementById('collection-grid')) return;
     const overlay = document.getElementById('loading-overlay');
     const progressBar = document.getElementById('loading-progress');
     const loadingCount = document.querySelector('.loading-count');
@@ -274,6 +242,7 @@ socket.on('loading_progress', function(data) {
 });
 
 socket.on('loading_complete', async function() {
+    if (document.getElementById('collection-grid')) return;
     console.log('Loading complete');
     const overlay = document.getElementById('loading-overlay');
     if (overlay) {
@@ -323,6 +292,7 @@ socket.on('loading_complete', async function() {
 });
 
 socket.on('services_ready', async () => {
+    if (document.getElementById('collection-grid')) return;
     console.log("Received 'services_ready' signal from backend.");
 
     await getCurrentService();
@@ -377,31 +347,97 @@ async function getCurrentService() {
     }
 }
 
-function updateWatchWithVisibility() {
-    const filterEl = document.getElementById('sharedWatchlistFilter');
-    const modeEl   = document.getElementById('watchModeFilter');
-    const sel      = document.getElementById('sharedPartnerSelect');
-    if (!filterEl) return;
-    if (currentService !== 'plex') {
-        filterEl.style.display = 'none';
-        if (modeEl) modeEl.style.display = 'none';
-        if (sel) sel.value = '';
-        currentWatchMode = 'watchlist';
-    } else {
-        filterEl.style.display = '';
+async function setupWatchTogether() {
+    const root = document.getElementById('together');
+    if (!root) return;
+    try {
+        const { watchTogether, groupLabel } = await import('/static/js/watch-together.js');
+        together = watchTogether(root);
+        together.label = groupLabel;
+        together.open();
+        root.addEventListener('change', updateFilteredMovieCount);
+    } catch (error) {
+        console.error('Error loading Watch Together:', error);
+        root.remove();
     }
 }
 
+function updateWatchWithVisibility() {
+    const root = document.getElementById('together');
+    if (!root) return;
+    root.hidden = currentService !== 'plex';
+    if (root.hidden) together?.clear();
+}
+
 function getActivePartnerParams() {
-    if (currentService !== 'plex') return null;
-    const sel = document.getElementById('sharedPartnerSelect');
-    const displayName = sel?.value || '';
-    if (!displayName) return null;
-    const partner = watchPartners[displayName];
-    if (!partner) return null;
-    const id = currentWatchMode === 'library' ? partner.library_id : partner.watchlist_id;
-    if (!id) return null;
-    return { partner_username: id, partner_mode: currentWatchMode };
+    return currentService === 'plex' ? together?.value() || null : null;
+}
+
+function showGroup() {
+    const label = document.getElementById('withPeople');
+    if (!label) return;
+    const people = getActivePartnerParams();
+    label.hidden = !people;
+    label.textContent = people ? together.label(people) : '';
+}
+
+function togetherQuery(filters, people, extra) {
+    const params = new URLSearchParams({ watch_status: filters.watchStatus, partner_mode: people.partner_mode, ...extra });
+    people.partner_username.forEach(id => params.append('partner_username', id));
+    filters.genres.forEach(genre => params.append('genres', genre));
+    filters.years.forEach(year => params.append('years', year));
+    filters.pgRatings.forEach(rating => params.append('pg_ratings', rating));
+    return params;
+}
+
+async function fetchTogether(params) {
+    const response = await fetch('/api/discovery?' + params);
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || `HTTP error! status: ${response.status}`);
+    if (data.loading_in_progress) throw new Error('Plex is indexing your library. Try again shortly.');
+    return data;
+}
+
+// Pick for the whole group with the same matching as Cinema.
+async function loadTogetherMovie(people) {
+    try {
+        const extra = { shuffle: sessionKey.replace(/-/g, '') };
+        if (currentMovie?.id) extra.recent = currentMovie.id;
+        const data = await fetchTogether(togetherQuery(currentFilters, people, extra));
+        if (!data.movie) {
+            showNoMoviesMessage();
+            return;
+        }
+        if (data.pool_reset && data.count > 1) {
+            showToast('All movies seen. Starting fresh!', 'success');
+        }
+        currentMovie = data.movie;
+        updateMovieDisplay(currentMovie);
+        applyEnrichment(currentMovie);
+    } catch (error) {
+        console.error('Error picking a movie for the group:', error);
+        showToast(error.message || 'Couldn’t pick a movie. Try again.', 'error');
+    }
+}
+
+// Library opens its choice here: one movie, or a shuffle within its filters.
+async function loadLibraryPick() {
+    const query = location.search;
+    history.replaceState(null, '', location.pathname);
+    try {
+        const response = await fetch('/api/discovery' + query);
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error);
+        if (!data.movie) throw new Error('No movies match these filters.');
+        currentMovie = data.movie;
+        updateMovieDisplay(currentMovie);
+        applyEnrichment(currentMovie);
+        return true;
+    } catch (error) {
+        console.error('Error opening the movie from Library:', error);
+        showToast(error.message || 'Couldn’t open this movie. Try again.', 'error');
+        return false;
+    }
 }
 
 async function loadRandomMovie() {
@@ -409,6 +445,9 @@ async function loadRandomMovie() {
         console.log('Cache still building, skipping movie load');
         return;
     }
+
+    const people = getActivePartnerParams();
+    if (people) return loadTogetherMovie(people);
 
     try {
         const watchStatusSelect = document.getElementById("watchStatusSelect");
@@ -422,19 +461,10 @@ async function loadRandomMovie() {
         }
         queryParams.append('session_key', sessionKey);
 
-        const partnerParams = getActivePartnerParams();
-        const baseUrl = partnerParams ? '/api/shared_watchlist_movie' : '/random_movie';
-        if (partnerParams) {
-            queryParams.append('partner_username', partnerParams.partner_username);
-            queryParams.append('partner_mode', partnerParams.partner_mode);
-        }
-        const response = await fetch(`${baseUrl}?${queryParams}`);
+        const response = await fetch(`/random_movie?${queryParams}`);
 
         if (!response.ok) {
-            if (response.status === 404) {
-                if (partnerParams) showNoMoviesMessage();
-                return;
-            }
+            if (response.status === 404) return;
             throw new Error(`HTTP error! status: ${response.status}`);
         }
 
@@ -753,9 +783,9 @@ async function performSearch(query) {
                 poster.alt = `${movie.title} Poster`;
                 poster.className = 'movie-poster';
             } else {
-                poster.src = 'https://www.themoviedb.org/assets/2/v4/glyphicons/basic/glyphicons-basic-38-picture-grey-c2ebdbb057f2a7614185931650f8cee23fa137b93812ccb132b9df511df1cfac.svg';
+                poster.src = '/static/images/no_poster.jpg';
                 poster.alt = 'No Poster Available';
-                poster.className = 'movie-poster no-poster';
+                poster.className = 'movie-poster';
             }
             posterLink.appendChild(poster);
 
@@ -803,6 +833,34 @@ async function performSearch(query) {
     }
 }
 
+// Waking a TV can take most of a minute, so keep the list open and show the current step.
+// Resolves to false if the list has been replaced since.
+async function showDeviceProgress(listId, text, action, isAppleTv = false) {
+    const message = document.createElement("div");
+    message.className = "no-clients-message device-progress";
+    message.setAttribute("role", "status");
+    message.innerHTML = '<i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> <span></span>';
+    const label = message.querySelector("span");
+    label.textContent = text;
+    document.getElementById(listId).replaceChildren(message);
+    const poll = isAppleTv && setInterval(async () => {
+        const status = await fetch("/api/play_status").then(response => response.json()).catch(() => null);
+        if (status?.progress) label.textContent = status.progress;
+    }, 1500);
+    try {
+        await action();
+    } finally {
+        clearInterval(poll);
+    }
+    return message.isConnected;
+}
+
+async function playOnClient(client, play) {
+    if (await showDeviceProgress("list_of_clients", `Starting on ${client.title}…`, play, client.id === "apple_tv")) {
+        closeClientPrompt();
+    }
+}
+
 async function showClientsForSelected(selectedMovie) {
     try {
         const [clientsResp, webInfoResp] = await Promise.all([
@@ -824,8 +882,7 @@ async function showClientsForSelected(selectedMovie) {
                 clientDiv.classList.add("client");
                 clientDiv.textContent = client.title;
                 clientDiv.onclick = function() {
-                    playSelectedMovie(client.id, selectedMovie.id);
-                    closeClientPrompt();
+                    playOnClient(client, () => playSelectedMovie(client.id, selectedMovie.id));
                 };
                 listContainer.appendChild(clientDiv);
             });
@@ -860,7 +917,7 @@ async function playSelectedMovie(clientId, movieId) {
         setTimeout(() => syncTrackingWatched(false), 30000);
     } catch (error) {
         console.error("Error playing movie:", error);
-        alert("Failed to play movie. Please try again.");
+        alert(`Failed to play movie: ${error.message}`);
     }
 }
 
@@ -1064,12 +1121,8 @@ function clearFilter(skipReload = false) {
     if (yearSelect) Array.from(yearSelect.options).forEach(option => option.selected = option.value === "");
     if (pgRatingSelect) Array.from(pgRatingSelect.options).forEach(option => option.selected = option.value === "");
     if (watchStatusSelect) watchStatusSelect.value = "unwatched";
-    const sharedPartnerSelect = document.getElementById('sharedPartnerSelect');
-    if (sharedPartnerSelect) sharedPartnerSelect.value = '';
-    currentWatchMode = 'watchlist';
-    const pill = document.getElementById('watchModeFilter');
-    if (pill) pill.style.display = 'none';
-    document.querySelectorAll('.watch-mode-pill').forEach(b => b.classList.toggle('active', b.dataset.mode === 'watchlist'));
+    together?.clear();
+    showGroup();
 
     updateFilteredMovieCount();
     if (applyFilterButton) {
@@ -1093,11 +1146,8 @@ function updateFilterIslandCount() {
     if (genreSelect) count += Array.from(genreSelect.selectedOptions).filter(o => o.value).length;
     if (yearSelect) count += Array.from(yearSelect.selectedOptions).filter(o => o.value).length;
     if (pgRatingSelect) count += Array.from(pgRatingSelect.selectedOptions).filter(o => o.value).length;
-    const sharedActive = !!getActivePartnerParams();
-    if (sharedActive) {
-        countEl.textContent = 'W';
-        countEl.classList.add('active');
-    } else if (count > 0) {
+    if (getActivePartnerParams()) count += 1;
+    if (count > 0) {
         countEl.textContent = count;
         countEl.classList.add('active');
     } else {
@@ -1120,37 +1170,27 @@ async function updateFilteredMovieCount() {
         return;
     }
 
-    const partnerParams = getActivePartnerParams();
-    if (partnerParams) {
-        const sharedParams = new URLSearchParams({
-            count_only: 'true',
-            watch_status: watchStatusSelect.value,
-            partner_username: partnerParams.partner_username,
-            partner_mode: partnerParams.partner_mode,
-        });
-        Array.from(genreSelect.selectedOptions).map(o => o.value).filter(Boolean)
-            .forEach(g => sharedParams.append('genres', g));
-        Array.from(yearSelect.selectedOptions).map(o => o.value).filter(Boolean)
-            .forEach(y => sharedParams.append('years', y));
-        Array.from(pgRatingSelect.selectedOptions).map(o => o.value).filter(Boolean)
-            .forEach(r => sharedParams.append('pg_ratings', r));
-        applyFilterButton.textContent = 'Apply Filter (...)';
-        try {
-            const resp = await fetch(`/api/shared_watchlist_movie?${sharedParams}`);
-            const d = resp.ok ? await resp.json() : { count: 0 };
-            applyFilterButton.textContent = `Apply Filter (${d.count ?? 0})`;
-        } catch {
-            applyFilterButton.textContent = 'Apply Filter (Error)';
-        }
-        return;
-    }
-
     const filters = {
         genres: Array.from(genreSelect.selectedOptions).map(opt => opt.value).filter(Boolean),
         years: Array.from(yearSelect.selectedOptions).map(opt => opt.value).filter(Boolean),
         pgRatings: Array.from(pgRatingSelect.selectedOptions).map(opt => opt.value).filter(Boolean),
         watch_status: watchStatusSelect.value
     };
+
+    // Only the newest selection may update the button.
+    latestCount?.abort();
+    const controller = latestCount = new AbortController();
+    applyFilterButton.disabled = false;
+    if (getActivePartnerParams() || together?.blocked) {
+        applyFilterButton.textContent = 'Apply Filter (...)';
+        const result = await together.count(
+            people => fetchTogether(togetherQuery({ ...filters, watchStatus: filters.watch_status }, people, { mode: 'count' })),
+            filters.watch_status, controller.signal);
+        if (latestCount !== controller) return;
+        applyFilterButton.textContent = `Apply Filter (${result.count})`;
+        applyFilterButton.disabled = !result.count;
+        return;
+    }
 
     const queryParams = new URLSearchParams();
     filters.genres.forEach(g => queryParams.append('genres', g));
@@ -1162,7 +1202,6 @@ async function updateFilteredMovieCount() {
 
     try {
         applyFilterButton.textContent = `${originalButtonText} (...)`;
-        const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), 15000);
 
         const response = await fetch(`/filtered_movie_count?${queryParams.toString()}`, {
@@ -1180,8 +1219,10 @@ async function updateFilteredMovieCount() {
             throw new Error(errorMsg);
         }
         const data = await response.json();
+        if (latestCount !== controller) return;
         applyFilterButton.textContent = `${originalButtonText} (${data.count})`;
     } catch (error) {
+        if (latestCount !== controller) return;
         console.error("Error fetching filtered movie count:", error);
         applyFilterButton.textContent = `${originalButtonText} (Error)`;
     }
@@ -1215,6 +1256,9 @@ function restoreFilterSelections() {
 }
 
 async function loadNextMovie() {
+    const people = getActivePartnerParams();
+    if (people) return loadTogetherMovie(people);
+
     try {
         const watchStatusSelect = document.getElementById("watchStatusSelect");
         const watchStatus = watchStatusSelect ? watchStatusSelect.value : 'unwatched';
@@ -1226,15 +1270,9 @@ async function loadNextMovie() {
         queryParams.append('watch_status', watchStatus);
         queryParams.append('session_key', sessionKey);
 
-        const partnerParams = getActivePartnerParams();
-        const baseUrl = partnerParams ? '/api/shared_watchlist_movie' : '/next_movie';
-        if (partnerParams) {
-            queryParams.append('partner_username', partnerParams.partner_username);
-            queryParams.append('partner_mode', partnerParams.partner_mode);
-        }
-        const response = await fetch(`${baseUrl}?${queryParams}`);
+        const response = await fetch(`/next_movie?${queryParams}`);
 
-        if (response.status === 204 || (response.status === 404 && partnerParams)) {
+        if (response.status === 204) {
             showNoMoviesMessage();
             return;
         }
@@ -1359,6 +1397,8 @@ function updateMovieDisplay(movieData) {
     }
 
     hideMessage();
+
+    showGroup();
 
     const elements = {
         "title": document.getElementById("title"),
@@ -1550,7 +1590,7 @@ function updateMovieDisplay(movieData) {
                     newPoster.onload = () => { element.src = newPoster.src; };
                     newPoster.src = movieData.poster;
                 } else {
-                    element.src = 'static/images/default_poster.png';
+                    element.src = '/static/images/no_poster.jpg';
                 }
                 break;
 
@@ -1588,12 +1628,27 @@ function applyEnrichment(movie) {
     if (movie && movie._enriched) {
         handleAsyncMovieDetails(movie);
         handleAsyncTrailer(movie.trailer_url);
+        if (window.ENABLE_MOVIE_LOGOS && !movie.logo_url) fetchLogoAsync(movie.tmdb_id);
     } else if (movie && movie.tmdb_id) {
         fetchMovieDetailsAsync(movie.tmdb_id);
         fetchTrailerAsync(movie.title, movie.year);
     }
     if (movie && movie.tmdb_id) {
         fetchCollectionAsync(movie.tmdb_id);
+    }
+}
+
+// Details saved while the server had logos turned off don't include one.
+async function fetchLogoAsync(tmdbId) {
+    try {
+        const response = await fetch(`/api/library/movie/${tmdbId}`);
+        const logo = response.ok && (await response.json()).logo;
+        const logoImg = document.getElementById('movie-logo-img');
+        if (!logo || !logoImg || String(currentMovie?.tmdb_id) !== String(tmdbId)) return;
+        logoImg.src = `https://image.tmdb.org/t/p/w500${logo}`;
+        logoImg.style.display = 'block';
+    } catch (e) {
+        // The title is already on screen.
     }
 }
 
@@ -1807,9 +1862,7 @@ function handleAsyncMovieDetails(details, error = null) {
             trackingLink.title = label;
             trackingLink.style.display = 'inline-block';
             if (logo) {
-                logo.src = provider === 'simkl'
-                    ? 'https://us.simkl.in/img_favicon/v2/favicon-192x192.png'
-                    : '/static/logos/trakt_logo.svg';
+                logo.src = trackingLogo(provider);
                 logo.alt = `${label} Logo`;
             }
         } else if (trackingLink) {
@@ -2149,7 +2202,7 @@ async function requestPreviousMovies(movies) {
                     let successCount = 0;
                     for (const movie of movies) {
                         try {
-                            await requestMovie(movie.id, false);
+                            await requestMovie(movie.id, false, movie);
                             successCount++;
                         } catch (error) {
                             console.error(`Error requesting movie ${movie.title}:`, error);
@@ -2179,7 +2232,7 @@ async function requestPreviousMovies(movies) {
             });
         } else {
             try {
-                await requestMovie(movies[0].id, true);
+                await requestMovie(movies[0].id, true, movies[0]);
 
                 const existingWarning = document.querySelector('.collection-warning');
                 if (existingWarning) {
@@ -2845,9 +2898,9 @@ async function createMovieCard(movie) {
         posterLink.appendChild(poster);
     } else {
         const poster = document.createElement('img');
-        poster.src = 'https://www.themoviedb.org/assets/2/v4/glyphicons/basic/glyphicons-basic-38-picture-grey-c2ebdbb057f2a7614185931650f8cee23fa137b93812ccb132b9df511df1cfac.svg';
+        poster.src = '/static/images/no_poster.jpg';
         poster.alt = `${movie.title} Poster`;
-        poster.classList.add('movie-poster', 'no-poster');
+        poster.classList.add('movie-poster');
         posterLink.appendChild(poster);
     }
 
@@ -2879,7 +2932,7 @@ async function createMovieCard(movie) {
                 actionButton.textContent = 'Request';
                 actionButton.addEventListener('click', (e) => {
                     e.stopPropagation();
-                    requestMovie(movie.id);
+                    requestMovie(movie.id, true, movie);
                 });
             }
         } else {
@@ -3034,13 +3087,12 @@ async function openMovieDataOverlay(movieId) {
         const movieData = await movieResponse.json();
         const tmdbId = movieData.tmdb_id;
 
-        const [plexAvailable, requestServiceStatus, mediaStatus] = await Promise.all([
-            fetch(`/is_movie_in_plex/${tmdbId}`).then(r => r.json()),
+        const [inLibrary, requestServiceStatus, mediaStatus] = await Promise.all([
+            isMovieInService(tmdbId),
             checkRequestServiceAvailability(),
             fetch(`/api/requests/media/${tmdbId}`).then(r => r.json()).catch(() => null)
         ]);
 
-        const isInPlex = plexAvailable.available;
         const isRequested = mediaStatus?.mediaInfo?.status === 3 || mediaStatus?.mediaInfo?.status === 4;
 
         const credits = movieData.credits || {};
@@ -3073,7 +3125,7 @@ async function openMovieDataOverlay(movieId) {
         const genresHtml = (movieData.genres || []).map(g => `<span class="md-genre-pill">${g}</span>`).join('');
 
         let actionHtml = '';
-        if (isInPlex) {
+        if (inLibrary) {
             actionHtml = `<button id="watch_movie_button" class="md-action-btn">Watch Movie</button>`;
         } else if (requestServiceStatus.available) {
             actionHtml = isRequested
@@ -3083,7 +3135,7 @@ async function openMovieDataOverlay(movieId) {
 
         const linksHtml = [
             movieData.tmdb_url ? `<a href="${movieData.tmdb_url}" target="_blank" class="md-link-btn" title="TMDb"><img src="/static/logos/tmdb_logo.svg" alt="TMDb"></a>` : '',
-            movieData.tracking_url ? `<a href="${movieData.tracking_url}" target="_blank" class="md-link-btn" title="${movieData.tracking_provider_label || 'Tracker'}"><img src="${movieData.tracking_provider === 'simkl' ? 'https://us.simkl.in/img_favicon/v2/favicon-192x192.png' : '/static/logos/trakt_logo.svg'}" alt="${movieData.tracking_provider_label || 'Tracker'}"></a>` : '',
+            movieData.tracking_url ? `<a href="${movieData.tracking_url}" target="_blank" class="md-link-btn" title="${movieData.tracking_provider_label || 'Tracker'}"><img src="${trackingLogo(movieData.tracking_provider)}" alt="${movieData.tracking_provider_label || 'Tracker'}"></a>` : '',
             movieData.imdb_url ? `<a href="${movieData.imdb_url}" target="_blank" class="md-link-btn" title="IMDb"><img src="/static/logos/imdb_logo.svg" alt="IMDb"></a>` : ''
         ].filter(Boolean).join('');
 
@@ -3194,7 +3246,7 @@ function closeMoviesOverlay() {
     }
 }
 
-async function requestMovie(movieId, showNotification = true) {
+async function requestMovie(movieId, showNotification = true, movie = {}) {
     try {
         const requestButtons = document.querySelectorAll(`.request-button[data-movie-id="${movieId}"]`);
         console.log(`Found ${requestButtons.length} request buttons for movie ${movieId}`);
@@ -3210,7 +3262,7 @@ async function requestMovie(movieId, showNotification = true) {
                 'Content-Type': 'application/json',
                 'X-CSRFToken': getCsrfToken()
             },
-            body: JSON.stringify({ movie_id: movieId }),
+            body: JSON.stringify({ movie_id: movieId, title: movie.title, poster_path: movie.poster_path }),
             credentials: 'include'
         });
 
@@ -3312,8 +3364,7 @@ async function showClients() {
                 clientDiv.classList.add("client");
                 clientDiv.textContent = client.title;
                 clientDiv.onclick = function() {
-                    playMovie(client.id);
-                    closeClientPrompt();
+                    playOnClient(client, () => playMovie(client.id));
                 };
                 listContainer.appendChild(clientDiv);
             });
@@ -3355,7 +3406,7 @@ async function playMovie(clientId) {
 
     } catch (error) {
         console.error("Error playing movie:", error);
-        alert("Failed to play movie. Please try again.");
+        alert(`Failed to play movie: ${error.message}`);
     } finally {
         const playButton = document.getElementById("btn_watch");
         playButton.disabled = false;
@@ -3451,8 +3502,7 @@ async function showClientsForPoster(movieId) {
                 clientDiv.classList.add("client");
                 clientDiv.textContent = client.title;
                 clientDiv.onclick = function() {
-                    playMovieFromPoster(client.id, movieId);
-                    closeClientPrompt();
+                    playOnClient(client, () => playMovieFromPoster(client.id, movieId));
                 };
                 listContainer.appendChild(clientDiv);
             });
@@ -3486,9 +3536,11 @@ async function showDevices() {
             const deviceDiv = document.createElement("div");
             deviceDiv.classList.add("device");
             deviceDiv.textContent = device.displayName;
-            deviceDiv.onclick = function() {
-                turnOnDevice(device.name);
-                closeDevicePrompt();
+            deviceDiv.onclick = async function() {
+                const text = `Turning on ${device.displayName}…`;
+                if (await showDeviceProgress("list_of_devices", text, () => turnOnDevice(device.name))) {
+                    closeDevicePrompt();
+                }
             };
             listContainer.appendChild(deviceDiv);
         });
@@ -3802,8 +3854,11 @@ function _pollNowPlaying() {
         .catch(function() {});
 }
 
-_pollNowPlaying();
-_startNwPolling();
+// The classic grid and collections also load this script, without a playback card.
+if (document.getElementById('now_watching_card')) {
+    _pollNowPlaying();
+    _startNwPolling();
+}
 
 async function refreshMovieCache() {
     try {
@@ -4633,7 +4688,11 @@ function showUpdateDialog(updateInfo) {
 
     const closeDialog = () => {
         dialog.remove();
-        fetch(`/api/dismiss_update?version=${encodeURIComponent(updateInfo.latest_version)}`).catch(console.error);
+        fetch('/api/dismiss_update', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
+                body: JSON.stringify({ version: updateInfo.latest_version }),
+            }).catch(console.error);
     };
 
     dialog.querySelector('.cancel-button').addEventListener('click', closeDialog);
@@ -4647,6 +4706,7 @@ function showUpdateDialog(updateInfo) {
 async function checkVersion(manual = false) {
     try {
         const response = await fetch(`/api/check_version${manual ? '?manual=true' : ''}`);
+            if (!response.ok) throw new Error('Unable to check for updates.');
         const data = await response.json();
 
         if (data.update_available && data.show_popup) {

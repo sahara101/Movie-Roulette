@@ -3,40 +3,49 @@
 
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-    <meta name="apple-mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <meta name="orientation" content="portrait">
-    <meta name="screen-orientation" content="portrait">
+    {% include '_pwa.html' %}
     <title>Setup - Movie Roulette</title>
     <link rel="stylesheet" href="/static/style/login.css">
+    {% if cinema_mode %}
+    <link rel="stylesheet" href="/static/style/navigation.css">
+    <link rel="stylesheet" href="/static/style/auth-cinema.css">
+    <script defer src="/static/js/cinema/access.js"></script>
+    {% else %}
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700;800;900&family=Instrument+Serif:ital@0;1&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css" rel="stylesheet">
-    <link rel="manifest" href="/static/manifest.json">
-    <link rel="icon" href="/static/icons/favicon.ico">
-    {% if heroui_theme %}
+    {% endif %}
+    <link href="/static/vendor/fontawesome/css/all.min.css" rel="stylesheet">
+    {% if not cinema_mode %}
     <link rel="stylesheet" href="/static/style/heroui-theme.css">
     <link rel="stylesheet" href="/static/style/aceternity-effects.css">
     {% endif %}
+    <link rel="stylesheet" href="/static/style/duo.css">
 </head>
 
-<body{% if heroui_theme %} class="heroui-theme"{% endif %}>
-    <div class="login-container">
+<body{% if cinema_mode %} class="cinema-login"{% else %} class="heroui-theme"{% endif %}>
+    {% if cinema_mode %}{% set splash_background = '#0e0f12' %}{% endif %}
+    {% include '_splash.html' %}
+    <div class="login-container" role="main">
         <div class="login-card setup-card">
             <div class="logo-section">
-                <img src="/static/icons/icon-192x192.png" alt="Movie Roulette Logo" class="app-logo">
+                {% if cinema_mode %}
+                {% set brand_icon = 'icon.svg' %}
+                {% include "_brand.html" %}
+                <h1 data-screen-label="Movie Roulette" data-screen-detail="Setup">Create your account</h1>
+                {% else %}
+                <img src="/static/icons/icon.svg" alt="Movie Roulette Logo" class="app-logo">
                 <h1>Welcome to Movie Roulette</h1>
+                {% endif %}
             </div>
 
             <div class="setup-description">
-                <p>Authentication has been enabled. Please set the password for the default admin account.</p>
+                <p>Choose an admin username and a password with at least 8 characters.</p>
             </div>
 
             <form action="/setup" method="POST" class="login-form">
                 {% if error %}
-                <div class="error-message">
+                <div class="error-message" role="alert">
                     <i class="fas fa-exclamation-circle"></i>
                     {{ error }}
                 </div>
@@ -46,7 +55,7 @@
                     <label for="username">Admin Username</label>
                     <div class="input-with-icon">
                         <i class="fas fa-user-shield"></i>
-                        <input type="text" id="username" name="username" placeholder="Enter admin username" required>
+                        <input type="text" id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="Enter admin username" required>
                     </div>
                 </div>
 
@@ -54,7 +63,7 @@
                     <label for="password">Password</label>
                     <div class="input-with-icon">
                         <i class="fas fa-lock"></i>
-                        <input type="password" id="password" name="password" required minlength="8">
+                        <input type="password" id="password" name="password" autocomplete="new-password" required minlength="8">
                     </div>
                 </div>
 
@@ -62,9 +71,9 @@
                     <label for="confirm_password">Confirm Password</label>
                     <div class="input-with-icon">
                         <i class="fas fa-lock"></i>
-                        <input type="password" id="confirm_password" name="confirm_password" required minlength="8">
+                        <input type="password" id="confirm_password" name="confirm_password" autocomplete="new-password" required minlength="8">
                     </div>
-                    <div class="password-match-indicator" id="password-match">
+                    <div class="password-match-indicator" id="password-match" role="status">
                         <i class="fas fa-circle-check"></i> Passwords match
                     </div>
                 </div>
@@ -109,6 +118,6 @@
             }
         });
     </script>
-    {% if heroui_theme %}<script src="/static/js/theme-effects.js"></script>{% endif %}
+    {% if not cinema_mode %}<script src="/static/js/theme-effects.js"></script>{% endif %}
 </body>
 </html>

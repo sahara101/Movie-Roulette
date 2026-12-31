@@ -1,0 +1,114 @@
+/* A screenful of optional, filtered picks. Library keeps its full paged list. */
+.random-picks { padding-block: clamp(24px, 3.5vh, 52px) 28px; }
+.random-picks h1 { font-size: clamp(32px, 3.2vw, 48px); margin-top: 6px; }
+.random-picks .grid-back { color: var(--muted); font-size: 15px; }
+.grid-back i { margin-right: 6px; }
+.grid-tools, #gridFilters, .grid-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.grid-tools { justify-content: space-between; margin-block: 22px; }
+.grid-summary { font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; }
+#gridFilterButton { display: none; }
+#gridFilters select { max-width: 220px; }
+#shuffleGrid { min-height: 46px; }
+#randomGrid {
+    --gap: clamp(12px, 1.4vw, 22px);
+    grid-template-columns: repeat(auto-fill, minmax(clamp(130px, 15.5vh, 185px), 1fr));
+}
+#randomGrid[aria-busy] { opacity: .6; }
+#randomGrid .card-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 1.5em; }
+#randomGrid .grid-play {
+    position: absolute; top: 9px; left: 9px;
+    display: grid; place-items: center; width: 36px; height: 36px;
+    border-radius: 50%; color: var(--text); background: #0c0d10cf;
+    font-size: 14px; padding-left: 2px; backdrop-filter: blur(8px);
+}
+#randomGrid .grid-play:is(:hover, :focus-visible) { color: #141414; background: var(--gold); }
+#gridMessage { text-align: center; }
+#gridMessage .error-copy { margin-block: 24px; }
+@media (hover: hover) {
+    #randomGrid .grid-play { opacity: 0; }
+    #randomGrid .poster-card:is(:hover, :focus-within) .grid-play { opacity: 1; }
+}
+@media (max-width: 900px) {
+    .grid-tools { gap: 12px; }
+    #gridFilters { display: grid; width: 100%; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    #gridFilters select { max-width: none; }
+    .grid-summary { width: 100%; justify-content: space-between; }
+    #randomGrid { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
+}
+@media (max-width: 620px) {
+    .random-picks { padding-block: 18px; }
+    .random-picks h1 { font-size: clamp(24px, 6.8vw, 32px); }
+    .random-picks .grid-back { font-size: 14px; }
+    .random-picks .collections-intro { gap: 8px; }
+    #shuffleGrid { min-height: 42px; font-size: 14px; padding-inline: 12px; gap: 8px; }
+    .grid-tools { margin-block: 16px; }
+    #gridFilters { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    #randomGrid { grid-template-columns: repeat(auto-fill, minmax(102px, 1fr)); }
+    #randomGrid .bookmark { right: 5px; top: 5px; }
+    #randomGrid .grid-play { left: 5px; top: 5px; }
+    #randomGrid .card-title { margin-top: 7px; }
+}
+@media (max-width: 370px) {
+    #shuffleGrid { padding-inline: 9px; gap: 6px; }
+    #shuffleGrid i { display: none; }
+}
+.grid-filter-panel #gridFilters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.grid-filter-panel #gridFilters select { width: 100%; max-width: none; outline-offset: -2px; }
+.grid-filter-panel .actions { justify-content: flex-end; gap: 20px; }
+@media (max-width: 370px) {
+    .grid-filter-panel #gridFilters { grid-template-columns: 1fr; }
+}
+@media (max-height: 640px) {
+    .random-picks { padding-top: 12px; }
+    .grid-tools { margin-block: 12px; gap: 10px; }
+    .grid-tools #gridFilters { display: none; }
+    #gridFilterButton { display: inline-flex; height: 40px; }
+    .grid-summary { width: auto; font-size: 13px; }
+    .grid-tools:has(#resetGrid:not([hidden])) #gridFilterButton { color: var(--gold); border-color: var(--gold); }
+}
+@media (max-height: 520px) and (min-width: 540px) {
+    .random-picks {
+        display: grid;
+        grid-template-columns: 1fr auto auto;
+        gap: 10px 12px;
+        padding-block: 10px;
+    }
+    .random-picks .collections-intro { display: contents; }
+    .random-picks .collections-intro > div { display: flex; align-items: center; gap: 16px; }
+    .random-picks h1 { font-size: 22px; margin: 0; }
+    .grid-tools { margin: 0; flex-direction: row-reverse; gap: 14px; }
+    #shuffleGrid { grid-area: 1 / 3; min-height: 40px; font-size: 14px; padding: 8px 14px; }
+    #randomGrid, #gridMessage { grid-column: 1 / -1; }
+    #randomGrid {
+        --gap: 10px;
+        grid-template-columns: repeat(auto-fill, minmax(clamp(88px, 24dvh, 120px), 1fr));
+    }
+    #randomGrid .card-title { font-size: 13px; margin-top: 6px; }
+    #randomGrid .grid-play { top: 5px; left: 5px; }
+    #randomGrid .bookmark { top: 5px; right: 5px; }
+}
+@media (max-height: 520px) and (max-width: 790px) {
+    .random-picks .grid-back span, .grid-summary #resetGrid { display: none; }
+    .random-picks .grid-back { display: grid; place-items: center; width: 32px; height: 40px; }
+    .grid-back i { margin: 0; }
+    .random-picks .collections-intro > div { gap: 4px; }
+    .grid-tools { gap: 10px; }
+}
+@media (max-height: 420px) and (min-width: 540px) {
+    #randomGrid .card-sub { display: none; }
+}
+@media (max-height: 520px) and (min-width: 540px) and (max-width: 655px) {
+    #shuffleGrid i, #gridFilterButton i { display: none; }
+    .random-picks h1 { font-size: 19px; }
+    .grid-summary { font-size: 12px; }
+    #gridFilterButton, #shuffleGrid { padding-inline: 10px; }
+}
+@media (max-height: 370px) and (min-width: 540px) {
+    .random-picks { row-gap: 5px; padding-top: 5px; }
+    #randomGrid { --gap: 8px; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); }
+    #randomGrid .card-title { font-size: 12px; margin-top: 4px; }
+    #randomGrid .grid-play, #randomGrid .bookmark { top: 3px; width: 30px; height: 30px; }
+    #randomGrid .grid-play { left: 3px; }
+    #randomGrid .bookmark { right: 3px; }
+    #randomGrid .art-fallback { font-size: 12px; gap: 4px; }
+}

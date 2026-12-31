@@ -166,32 +166,5 @@ class EnrichmentCache:
             with self._lock:
                 self._pending.discard(tmdb_id_str)
 
-    def build_logos_for_all(self):
-        """Fetch missing logos for all cached entries (called when logo setting is enabled)."""
-        Thread(target=self._logo_worker, daemon=True).start()
-
-    def _logo_worker(self):
-        from utils.tmdb_service import tmdb_service
-        logger.info("Building missing logos for all enriched entries")
-        updated = 0
-        with self._lock:
-            entries = list(self._cache.items())
-        for tmdb_id_str, entry in entries:
-            if entry.get('logo_url'):
-                continue
-            try:
-                logo_url = tmdb_service.get_movie_logo_url(int(tmdb_id_str))
-                if logo_url:
-                    with self._lock:
-                        if tmdb_id_str in self._cache:
-                            self._cache[tmdb_id_str]['logo_url'] = logo_url
-                    updated += 1
-                time.sleep(0.25)
-            except Exception as e:
-                logger.warning(f"Error getting logo for tmdb_id={tmdb_id_str}: {e}")
-        if updated > 0:
-            self._save_to_disk()
-        logger.info(f"Logo build done: {updated} logos added")
-
 
 enrichment_cache = EnrichmentCache()

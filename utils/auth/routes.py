@@ -2,6 +2,7 @@ from flask import Blueprint, request, jsonify, render_template, redirect, url_fo
 import logging
 from datetime import datetime, timedelta
 from .manager import auth_manager
+from utils.appearance import CHOICES, remember_choices
 from utils.settings import settings
 from utils.emby_service import authenticate_with_emby_connect
 import requests
@@ -52,8 +53,7 @@ def login():
                           error=error,
                           services=enabled_services,
                           any_service_enabled=any_service_enabled,
-                          login_backdrop_enabled=login_backdrop_enabled,
-                          heroui_theme=settings.get('features', {}).get('heroui_theme', False))
+                          login_backdrop_enabled=login_backdrop_enabled)
 
 @auth_bp.route('/login', methods=['POST'])
 def login_post():
@@ -147,8 +147,7 @@ def setup():
     if not auth_manager.is_first_run() and not auth_manager.needs_admin():
         return redirect(url_for('index'))
 
-    return render_template('setup.html',
-                           heroui_theme=settings.get('features', {}).get('heroui_theme', False))
+    return render_template('setup.html')
 
 @auth_bp.route('/setup', methods=['POST'])
 def setup_post():
@@ -156,18 +155,17 @@ def setup_post():
     username = request.form.get('username')
     password = request.form.get('password')
     confirm_password = request.form.get('confirm_password')
-    _heroui = settings.get('features', {}).get('heroui_theme', False)
 
     if not password:
-        return render_template('setup.html', error='Password is required', heroui_theme=_heroui)
+        return render_template('setup.html', error='Password is required')
 
     if password != confirm_password:
-        return render_template('setup.html', error='Passwords do not match', heroui_theme=_heroui)
+        return render_template('setup.html', error='Passwords do not match')
 
     success, message = auth_manager.create_user(username, password, is_admin=True)
 
     if not success:
-        return render_template('setup.html', error=message, heroui_theme=_heroui)
+        return render_template('setup.html', error=message)
 
     success, token = auth_manager.login(username, password)
 
@@ -379,8 +377,7 @@ def plex_auth():
 @auth_bp.route('/plex/auth_success')
 def plex_auth_success():
     """Simple success page for Plex popup"""
-    return render_template('plex_auth_success.html',
-                           heroui_theme=settings.get('features', {}).get('heroui_theme', False))
+    return render_template('plex_auth_success.html')
 
 @auth_bp.route('/plex/callback')
 def plex_callback():
@@ -628,36 +625,47 @@ def get_user_preferences():
         user_data = auth_manager.verify_auth(token)
         if not user_data or not user_data.get('username'):
             return jsonify({'error': 'Not authenticated'}), 401
-        username = user_data['username']
-        prefs = {
-            'show_now_watching_card': auth_manager.db.get_user_preference(
-                username, 'show_now_watching_card', default=True
-            )
-        }
-        return jsonify(prefs)
+        return jsonify(auth_manager.preferences(user_data['username']))
     except Exception as e:
         logger.error(f"Error getting user preferences: {e}")
-        return jsonify({'error': str(e)}), 500
+        return jsonify(error="Could not read your preferences."), 500
 
 
 @auth_bp.route('/api/user/preferences', methods=['PUT'])
 @auth_manager.require_auth
 def set_user_preferences():
-    """Update one or more of the current user's preferences."""
+    """Update one of the current user's preferences."""
     try:
         token = request.cookies.get('auth_token')
         user_data = auth_manager.verify_auth(token)
         if not user_data or not user_data.get('username'):
             return jsonify({'error': 'Not authenticated'}), 401
-        username = user_data['username']
-        data = request.get_json(silent=True) or {}
-        allowed_keys = {'show_now_watching_card'}
-        updated = {}
-        for key, val in data.items():
-            if key in allowed_keys:
-                auth_manager.db.set_user_preference(username, key, val)
-                updated[key] = val
-        return jsonify({'updated': updated})
+        data = request.get_json(silent=True)
+        key = next(iter(data)) if isinstance(data, dict) and len(data) == 1 else None
+        # With Settings disabled, every page has a theme button instead.
+        if key != 'theme' and settings.get('system', {}).get('disable_settings', False):
+            return jsonify(error="Settings are disabled."), 403
+        if key in CHOICES:
+            if data[key] not in CHOICES[key][1]:
+                return jsonify(error="Choose one of the listed options."), 400
+            if auth_manager.auth_enabled and not auth_manager.db.set_user_preference(
+                    user_data['username'], key, data[key]):
+                return jsonify(error="Could not save your preference."), 500
+            response = jsonify(updated=data)
+            remember_choices(response, data)
+            return response
+        if key not in auth_manager.USER_PREFERENCES or not isinstance(data[key], bool):
+            return jsonify(error="Choose one display option to turn on or off."), 400
+        if auth_manager.locked_by_environment(key):
+            return jsonify(error=f"The environment controls {auth_manager.USER_PREFERENCES[key][1]}."), 403
+        if auth_manager.auth_enabled:
+            saved = auth_manager.db.set_user_preference(user_data['username'], key, data[key])
+        else:
+            # With sign-in off there is no corresponding account for the implicit admin.
+            saved = settings.update('features', {key: data[key]})
+        if not saved:
+            return jsonify(error="Could not save your preference."), 500
+        return jsonify(updated={key: data[key]})
     except Exception as e:
         logger.error(f"Error setting user preferences: {e}")
-        return jsonify({'error': str(e)}), 500
+        return jsonify(error="Could not save your preference."), 500

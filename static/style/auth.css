@@ -253,6 +253,19 @@
     cursor: pointer;
 }
 
+.main-nav button {
+    font: inherit;
+    color: inherit;
+    border: 0;
+    background: transparent;
+    text-align: left;
+    cursor: pointer;
+}
+
+.main-nav button.dropdown-item { width: 100%; }
+.main-nav :is(.user-menu-trigger, .media-menu-trigger) { min-height: 44px; padding: 0; }
+.main-nav :is(a, button):focus-visible { outline: 2px solid #ffc254; outline-offset: -2px; }
+
 .user-menu-trigger, .media-menu-trigger {
     display: flex;
     align-items: center;

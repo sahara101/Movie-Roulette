@@ -32,8 +32,9 @@ services:
       EMBY_USER_ID: "your-emby-user-id"
 
       # Optional Features
+      # A value set here applies to everyone and locks its setting. Leave a line out to choose it in Settings.
       LOGIN_BACKDROP_ENABLED: TRUE       # Show random movie backdrops on the login page.
-      HOMEPAGE_MODE: "FALSE"             # Homepage widget mode
+      HOMEPAGE_MODE: "FALSE"             # Read-only Modern (HeroUI) widget at /
       TMDB_API_KEY: "your-tmdb-key"      # Custom TMDb key (optional)
       USE_LINKS: "TRUE"                  # Show links buttons
       USE_FILTER: "TRUE"                 # Show filter button
@@ -42,8 +43,10 @@ services:
       USE_GRID_VIEW: "true"              # Show grid view button on main page
       ENABLE_MOBILE_TRUNCATION: "FALSE"  # Truncate descriptions on mobile
       SHOW_NOW_WATCHING_CARD: "TRUE"     # Show live Now Watching card on main page
-      USE_HEROUI_THEME: "FALSE"          # Enable HeroUI theme
-      PLEX_WATCH_TOGETHER: "FALSE"       # Enable Watch Together mode (Plex only) — Watchlist: intersect plex.tv watchlists; Library: intersect watch-status caches for much larger pool
+      SHOW_PICK_WHEEL: "TRUE"            # Spin a wheel of posters before each pick (Cinema)
+      PICK_WHEEL_SOUND: "FALSE"          # Tick as each poster passes the pointer (Cinema)
+      CINEMA_MODE: "TRUE"                # Theme until someone chooses one. FALSE selects Modern (HeroUI).
+      PLEX_WATCH_TOGETHER: "FALSE"       # Watch Together (Plex only) - pick movies nobody in the group has seen, or movies on everyone's watchlist
       ENABLE_MOVIE_LOGOS: "TRUE"         # Show movie titles as logos
       LOAD_MOVIE_ON_START: "FALSE"       # Adds a button to get a random movie
 
@@ -62,6 +65,7 @@ services:
 
       # Device Control Configuration (Optional)
       APPLE_TV_ID: "your-apple-tv-id"     # Apple TV identifier
+      APPLE_TV_ADDRESS: "192.168.1.50"    # Optional. Use it if discovery does not find the Apple TV.
 
       # Smart TV Configuration (use letters, numbers, and underscores in NAME)
       TV_LIVING_ROOM_TYPE: "webos"        # Options: webos, tizen, android
@@ -91,9 +95,10 @@ services:
 
       # Watch Tracking (Optional)
       # Leave TRACKING_PROVIDER unset to allow per-user selection in Settings.
-      # TRACKING_PROVIDER: "simkl" # none, trakt, or simkl; locks the selector
+      # TRACKING_PROVIDER: "simkl" # none, trakt, simkl, or watchlo; locks the selector
       # SIMKL_CLIENT_ID: "your-simkl-client-id" # Overrides the built-in app ID
       # SIMKL_ACCESS_TOKEN: "your-global-simkl-access-token"
+      # WATCHLO_API_TOKEN: "wlo_your-global-watchlo-token"
 
     volumes:
       - /path/to/data:/app/data

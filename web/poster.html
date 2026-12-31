@@ -2,16 +2,14 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    {% include '_pwa.html' %}
     <title>Now Playing</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='style/poster.css') }}">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700;800;900&family=Instrument+Serif:ital@0;1&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-    {% if heroui_theme %}
     <link rel="stylesheet" href="{{ url_for('static', filename='style/heroui-theme.css') }}">
-    {% endif %}
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.0.1/socket.io.js"></script>
+    <script src="/static/vendor/socket.io/socket.io.min.js"></script>
     <script>
         const defaultPosterUrl = "{{ url_for('static', filename='images/default_poster.png') }}";
         let movieId = {{ (movie.id | tojson) if movie else 'null' }};
@@ -28,6 +26,7 @@
         let screensaverAudioFormat = {{ (initial_audio_format|default(none)) | tojson }};
         let isDefaultPoster = {{ 'true' if current_poster == url_for('static', filename='images/default_poster.png') else 'false' }};
         const startTimeFromServer = {{ start_time | tojson if start_time else 'null' }};
+        const initialPosition = {{ resume_position | default(0) | tojson }};
         window.settings = {
             features: {
                 poster_mode: {{ features.poster_mode | tojson }},
@@ -37,9 +36,10 @@
         };
     </script>
     <script src="{{ url_for('static', filename='js/poster.js') }}" defer></script>
+    <link rel="stylesheet" href="/static/style/duo.css">
 </head>
-<body{% if heroui_theme %} class="heroui-theme poster-page"{% endif %}>
-    <div class="poster-container" id="posterContainer">
+<body class="heroui-theme poster-page">
+    <div class="poster-container{% if not movie %} {{ 'screensaver' if features.poster_mode == 'screensaver' else 'default-poster' }}{% endif %}" id="posterContainer">
         <div id="posterBackdrop" class="poster-backdrop"></div>
         <div class="info-bar movie-info">
             <div class="time-info">
@@ -53,13 +53,15 @@
             </div>
         </div>
         <div class="progress-container movie-info">
-            <div class="progress-bar" id="progress-bar"></div>
+            <div class="progress-bar" id="progress-bar" role="progressbar" aria-label="Playback progress" aria-valuemin="0" aria-valuemax="100"
+                 data-screen-label="Poster" data-screen-detail="Standby"></div>
         </div>
         
         <img src="{{ current_poster }}" alt="{{ movie.title if movie else 'Default' }} Poster" class="poster-image" id="poster-image">
         
         <div class="custom-text-container" id="custom-text-container">
             <div class="custom-text" id="custom-text">{{ custom_text | safe }}</div>
+            <img src="{{ url_for('static', filename='icons/icon.svg') }}" alt="Movie Roulette" class="poster-logo" id="poster-logo">
         </div>
         
         <div class="cinema-overlay cinema-overlay-top" id="cinemaOverlayTop">
@@ -77,5 +79,10 @@
             </div>
         </div>
     </div>
+    <a id="posterReturn" href="/" hidden aria-label="Return to Movie Roulette">
+        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M14 5l-7 7 7 7"/></svg>
+        <span>Back</span>
+    </a>
 </body>
 </html>

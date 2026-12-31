@@ -131,7 +131,6 @@ class PlexAuth {
                 
                 if (data.token) {
                     this.authToken = data.token;
-                    localStorage.setItem('plex-auth-token', data.token);
                 }
                 
                 this.showAuthSuccess();
